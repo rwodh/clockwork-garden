@@ -116,6 +116,8 @@ window.__cg.critters = critters;
 window.__cg.waterfall = waterfall;
 window.__cg.vegetation = vegetation;
 window.__cg.quality = qualityState;
+// Fountain sequence: phase ('frozen' | 'spray' | 'fill' | 'complete' | 'done'), level 0..1, history of phases.
+Object.defineProperty(window.__cg, 'fountain', { get: () => state.fountain, enumerable: true });
 
 function switchMode(mode) {
   if (mode === 'story') { story.start(); return; }
@@ -201,14 +203,18 @@ function updateStartPreview(dt, time) {
 let fpsFrames = 0;
 let fpsStarted = 0;
 let firstFrameRendered = false;
+let sceneTime = 0;
 startLoop((dt, time, frameTime) => {
   monitorQuality(frameTime);
-  updateTweens(dt);
+  // Story pause freezes the scene clock: repair tweens (incl. the fountain phases), Tiko and the spray.
+  const sceneDt = state.mode === 'story' && !state.storyPlaying ? 0 : dt;
+  sceneTime += sceneDt;
+  updateTweens(sceneDt);
   story.update(dt);
-  tiko?.update(state.mode === 'story' && !state.storyPlaying ? 0 : dt);
-  machines.update(dt, time, state.life);
-  fountainSpray.setLife(state.life[1]);
-  fountainSpray.update(time);
+  tiko?.update(sceneDt);
+  machines.update(dt, time, state.life, state.fountain);
+  fountainSpray.setLife(state.fountain.spray);
+  fountainSpray.update(sceneTime);
   sparks.update(time);
   petals.update(time);
   flowerPetals.update(time);

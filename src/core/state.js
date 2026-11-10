@@ -8,6 +8,9 @@ export const state = {
   life: [0, 0, 0],
   storyPlaying: false,
   chapter: 0,
+  // Fountain repair sequence: phase frozen -> spray -> fill -> complete -> done.
+  // level 0..1 = water surface height, spray 0..1 = emitter strength, ring/glow drive the water shader.
+  fountain: { phase: 'frozen', level: 0, spray: 0, ring: 0, glow: 0, history: [] },
 };
 
 const listeners = new Map();

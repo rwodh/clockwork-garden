@@ -92,7 +92,8 @@ export function createStory({ state, actions, director, getTiko, ui, sky }) {
       ]);
       if (token !== runToken) return;
       await tiko.playOnce('Jump');
-      await director.playShot({ dur: 6, pos: [[10, 11, -1], [9, 13, 2], [6, 14, 5]], look: [3.5, 0.5, 2.5], fov: [44, 45], ease: 'easeInOutCubic', blend: 1 });
+      // 4.5 s (was 6): repair(1) is 1.5 s longer with the fill/overflow phases, so chapter IV still starts on time.
+      await director.playShot({ dur: 4.5, pos: [[10, 11, -1], [9, 13, 2], [6, 14, 5]], look: [3.5, 0.5, 2.5], fov: [44, 45], ease: 'easeInOutCubic', blend: 1 });
     }
 
     if (token !== runToken) return;

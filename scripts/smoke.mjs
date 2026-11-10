@@ -153,18 +153,18 @@ try {
     let freshReady = false;
     for (let i = 0; i < 100; i++) { freshReady = await evaluate('Boolean(window.__cg?.ready)'); if (freshReady) break; await delay(100); }
     if (!freshReady) throw new Error('Fresh Interact-mode page did not become ready.');
-    await evaluate(`(() => { window.__cg.__sequenceDone=false; window.__cg.__sequenceOrder=[]; window.__cg.__sequenceError=null; (async()=>{for(const id of [2,0,1]){const ok=await window.__cg.actions.repair(id);if(!ok)throw new Error('repair '+id+' returned false');window.__cg.__sequenceOrder.push(id);}window.__cg.__sequenceDone=true;})().catch(e=>{window.__cg.__sequenceError=String(e);window.__cg.errors.push(String(e));}); return 'started'; })()`);
+    await evaluate(`(() => { window.__cg.__sequenceDone=false; window.__cg.__sequenceOrder=[]; window.__cg.__sequenceError=null; window.__cg.__dupRepair=null; (()=>{ const watch=()=>{ if (window.__cg.state.fountain.phase==='fill') { window.__cg.__dupRepair={ statsBefore: window.__cg.actions.stats().repairs[1] }; window.__cg.actions.repair(1).then((r)=>{ window.__cg.__dupRepair.result=r; }); } else requestAnimationFrame(watch); }; requestAnimationFrame(watch); })(); (async()=>{for(const id of [2,0,1]){const ok=await window.__cg.actions.repair(id);if(!ok)throw new Error('repair '+id+' returned false');window.__cg.__sequenceOrder.push(id);}window.__cg.__sequenceDone=true;})().catch(e=>{window.__cg.__sequenceError=String(e);window.__cg.errors.push(String(e));}); return 'started'; })()`);
     let complete = false;
-    for (let i = 0; i < 1500; i++) {
+    for (let i = 0; i < 3000; i++) {
       const result = await evaluate(`({ done: window.__cg.__sequenceDone, error: window.__cg.__sequenceError })`);
       if (result.error) throw new Error(`Repair sequence failed: ${result.error}`);
       if (result.done) { complete = true; break; }
       await delay(100);
     }
-    m2Sequence = await evaluate(`({ done: window.__cg.__sequenceDone, order: window.__cg.__sequenceOrder, error: window.__cg.__sequenceError, state: { repaired: window.__cg.state.repaired, busy: window.__cg.state.busy, finaleDone: window.__cg.state.finaleDone, finaleRadius: window.__cg.state.waveRadius[3] }, stats: window.__cg.actions.stats(), skyRestore: window.__cg.sky.restoreValue(), petalBursts:window.__cg.effects.petals.count(), sprayLife:window.__cg.effects.fountainSpray.lifeValue(), faces:{sad:window.__cg.tiko.morphValue('Sad'),surprised:window.__cg.tiko.morphValue('Surprised')} })`);
+    m2Sequence = await evaluate(`({ done: window.__cg.__sequenceDone, order: window.__cg.__sequenceOrder, error: window.__cg.__sequenceError, state: { repaired: window.__cg.state.repaired, busy: window.__cg.state.busy, finaleDone: window.__cg.state.finaleDone, finaleRadius: window.__cg.state.waveRadius[3] }, stats: window.__cg.actions.stats(), skyRestore: window.__cg.sky.restoreValue(), petalBursts:window.__cg.effects.petals.count(), sprayLife:window.__cg.effects.fountainSpray.lifeValue(), fountain:{ phase:window.__cg.fountain.phase, level:window.__cg.fountain.level, history:window.__cg.fountain.history }, dupRepair:window.__cg.__dupRepair, faces:{sad:window.__cg.tiko.morphValue('Sad'),surprised:window.__cg.tiko.morphValue('Surprised')} })`);
     const shot = await cdp('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false });
     await writeFile(path.join(output, 'm2-08-finale.png'), Buffer.from(shot.data, 'base64'));
-    if (!complete || !m2Sequence.done || JSON.stringify(m2Sequence.order) !== '[2,0,1]' || JSON.stringify(m2Sequence.state.repaired) !== '[true,true,true]' || m2Sequence.state.busy || !m2Sequence.state.finaleDone || Math.abs(m2Sequence.state.finaleRadius - 40) > 0.02 || m2Sequence.stats.finaleStarts !== 1 || JSON.stringify(m2Sequence.stats.repairs) !== '[1,1,1]' || Math.abs(m2Sequence.skyRestore - 1) > 0.001 || m2Sequence.petalBursts !== 1 || m2Sequence.sprayLife < 0.9 || m2Sequence.faces.sad > 0.12 || m2Sequence.faces.surprised > 0.12) {
+    if (!complete || !m2Sequence.done || JSON.stringify(m2Sequence.order) !== '[2,0,1]' || JSON.stringify(m2Sequence.state.repaired) !== '[true,true,true]' || m2Sequence.state.busy || !m2Sequence.state.finaleDone || Math.abs(m2Sequence.state.finaleRadius - 40) > 0.02 || m2Sequence.stats.finaleStarts !== 1 || JSON.stringify(m2Sequence.stats.repairs) !== '[1,1,1]' || Math.abs(m2Sequence.skyRestore - 1) > 0.001 || m2Sequence.petalBursts !== 1 || JSON.stringify(m2Sequence.fountain.history) !== '["spray","fill","complete","done"]' || m2Sequence.fountain.level !== 1 || !m2Sequence.dupRepair || m2Sequence.dupRepair.result !== false || m2Sequence.sprayLife < 0.9 || m2Sequence.faces.sad > 0.12 || m2Sequence.faces.surprised > 0.12) {
       throw new Error(`A-06 sequence check failed: ${JSON.stringify(m2Sequence)}`);
     }
   }
@@ -186,6 +186,7 @@ try {
       throw new Error(`Interact drag check failed: ${JSON.stringify({ beforeDrag, afterDrag })}`);
     }
     const order = [2, 0, 1];
+    let fountainClick = null;
     for (const id of order) {
       await cdp('Emulation.setDeviceMetricsOverride', { width: 1366, height: 768, deviceScaleFactor: 1, mobile: false });
       const candidates = await evaluate(`(() => { const root=window.__cg.machines.roots[${id}], result=[], Vector3=window.__cg.camera.position.constructor; root.updateMatrixWorld(true); root.traverse(object=>{if(!object.isMesh)return; const attr=object.geometry.attributes.position; if(!attr)return; const stride=Math.max(1,Math.floor(attr.count/60)); for(let i=0;i<attr.count;i+=stride){const point=new Vector3().fromBufferAttribute(attr,i); object.localToWorld(point); point.project(window.__cg.camera); if(Math.abs(point.x)<.98&&Math.abs(point.y)<.98&&point.z<1)result.push({x:(point.x+1)*innerWidth/2,y:(1-point.y)*innerHeight/2,ndc:[point.x,point.y,point.z]});}}); return result; })()`);
@@ -204,15 +205,24 @@ try {
       let completed = false;
       for (let i = 0; i < 1800; i++) {
         const status = await evaluate(`({ repaired:window.__cg.state.repaired[${id}], busy:window.__cg.state.busy, count:window.__cg.actions.stats().repairs[${id}] })`);
+        if (id === 1 && !fountainClick) {
+          const phase = await evaluate('window.__cg.fountain.phase');
+          if (phase === 'fill' || phase === 'complete') {
+            await cdp('Input.dispatchMouseEvent', { type: 'mousePressed', x: target.x, y: target.y, button: 'left', buttons: 1, clickCount: 1 });
+            await cdp('Input.dispatchMouseEvent', { type: 'mouseReleased', x: target.x, y: target.y, button: 'left', buttons: 0 });
+            fountainClick = { phase, repairsAfterClick: await evaluate('window.__cg.actions.stats().repairs[1]') };
+          }
+        }
         if (status.count > 0 && status.repaired && !status.busy) { completed = true; break; }
         await delay(100);
       }
       if (!completed) throw new Error(`Interact click did not complete repair ${id}.`);
     }
-    const result = await evaluate('({ repaired:window.__cg.state.repaired, stats:window.__cg.actions.stats(), finale:window.__cg.state.finaleDone, radius:window.__cg.state.waveRadius[3], errors:window.__cg.errors, finalePetals:window.__cg.effects.petals.count() })');
+    const result = await evaluate('({ fountain:{ history:window.__cg.fountain.history, level:window.__cg.fountain.level }, repaired:window.__cg.state.repaired, stats:window.__cg.actions.stats(), finale:window.__cg.state.finaleDone, radius:window.__cg.state.waveRadius[3], errors:window.__cg.errors, finalePetals:window.__cg.effects.petals.count() })');
     const finaleShot = await cdp('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false });
     await writeFile(path.join(output, 'm3-interact-finale.png'), Buffer.from(finaleShot.data, 'base64'));
-    if (JSON.stringify(result.repaired) !== '[true,true,true]' || JSON.stringify(result.stats.repairs) !== '[1,1,1]' || !result.finale || Math.abs(result.radius - 40) > 0.02 || result.errors.length) throw new Error(`Interact acceptance check failed: ${JSON.stringify(result)}`);
+    if (JSON.stringify(result.repaired) !== '[true,true,true]' || JSON.stringify(result.stats.repairs) !== '[1,1,1]' || !result.finale || Math.abs(result.radius - 40) > 0.02 || result.errors.length || !fountainClick || fountainClick.repairsAfterClick !== 1 || JSON.stringify(result.fountain.history) !== '["spray","fill","complete","done"]') throw new Error(`Interact acceptance check failed: ${JSON.stringify({ result, fountainClick })}`);
+    result.fountainClick = fountainClick;
     let t2Critters = null;
     if (process.env.CG_T2_03 === '1') {
       const clickCritter = async (id, expectedLabel) => {
@@ -247,8 +257,8 @@ try {
     }
     await evaluate(`document.querySelector('.reset').click()`);
     await delay(250);
-    const reset = await evaluate('({ repaired:window.__cg.state.repaired, radius:window.__cg.state.waveRadius, life:window.__cg.state.life, busy:window.__cg.state.busy, finale:window.__cg.state.finaleDone })');
-    if (JSON.stringify(reset.repaired) !== '[false,false,false]' || reset.radius.some(Boolean) || reset.life.some(Boolean) || reset.busy || reset.finale) throw new Error(`resetWorld check failed: ${JSON.stringify(reset)}`);
+    const reset = await evaluate('({ fountain:{ phase:window.__cg.fountain.phase, level:window.__cg.fountain.level, spray:window.__cg.fountain.spray, ring:window.__cg.fountain.ring }, repaired:window.__cg.state.repaired, radius:window.__cg.state.waveRadius, life:window.__cg.state.life, busy:window.__cg.state.busy, finale:window.__cg.state.finaleDone })');
+    if (JSON.stringify(reset.repaired) !== '[false,false,false]' || reset.radius.some(Boolean) || reset.life.some(Boolean) || reset.busy || reset.finale || reset.fountain.phase !== 'frozen' || reset.fountain.level || reset.fountain.spray || reset.fountain.ring) throw new Error(`resetWorld check failed: ${JSON.stringify(reset)}`);
     m3Interact = { beforeDrag, afterDrag, order, result, reset, viewport, t2Critters };
   }
   let m3Story = null;
@@ -290,6 +300,18 @@ try {
     await evaluate(`document.querySelector('[data-chapter="2"]').click()`);
     const chapterJump = await evaluate('({ chapter:window.__cg.state.chapter, repaired:window.__cg.state.repaired, life:window.__cg.state.life, playing:window.__cg.state.storyPlaying })');
     if (chapterJump.chapter !== 3 || JSON.stringify(chapterJump.repaired) !== '[true,false,false]' || JSON.stringify(chapterJump.life) !== '[1,0,0]' || !chapterJump.playing) throw new Error(`Chapter dot jump failed: ${JSON.stringify(chapterJump)}`);
+    let fountainPause = null;
+    for (let i = 0; i < 3000; i++) { if ((await evaluate('window.__cg.fountain.phase')) === 'fill') break; await delay(50); }
+    await evaluate(`document.querySelector('[data-story="toggle"]').click()`);
+    const fillBefore = await evaluate('({ phase:window.__cg.fountain.phase, level:window.__cg.fountain.level, spray:window.__cg.effects.fountainSpray.lifeValue() })');
+    await delay(1500);
+    const fillAfter = await evaluate('({ phase:window.__cg.fountain.phase, level:window.__cg.fountain.level, spray:window.__cg.effects.fountainSpray.lifeValue() })');
+    fountainPause = { fillBefore, fillAfter };
+    if (fillBefore.phase !== 'fill' || fillAfter.phase !== 'fill' || fillAfter.level !== fillBefore.level) throw new Error(`Pause did not freeze the fountain fill: ${JSON.stringify(fountainPause)}`);
+    await evaluate(`document.querySelector('[data-story="toggle"]').click()`);
+    await evaluate(`document.querySelector('[data-chapter="3"]').click()`);
+    const fountainJump = await evaluate('({ chapter:window.__cg.state.chapter, phase:window.__cg.fountain.phase, level:window.__cg.fountain.level, spray:window.__cg.fountain.spray, ring:window.__cg.fountain.ring, glow:window.__cg.fountain.glow, history:window.__cg.fountain.history })');
+    if (fountainJump.chapter !== 4 || fountainJump.phase !== 'done' || fountainJump.level !== 1 || fountainJump.spray !== 1 || fountainJump.ring || fountainJump.glow || fountainJump.history.length) throw new Error(`Chapter jump past the fountain did not show the finished basin: ${JSON.stringify(fountainJump)}`);
     await evaluate(`document.querySelector('[data-story="restart"]').click()`);
     const chapterReset = await evaluate('({ chapter:window.__cg.state.chapter, repaired:window.__cg.state.repaired, playing:window.__cg.state.storyPlaying })');
     if (chapterReset.chapter !== 1 || chapterReset.repaired.some(Boolean) || !chapterReset.playing) throw new Error(`Story restart after chapter jump failed: ${JSON.stringify(chapterReset)}`);
@@ -323,14 +345,14 @@ try {
     const storyStatus = await evaluate('({ mode:window.__cg.state.mode, playing:window.__cg.state.storyPlaying, chapter:window.__cg.state.chapter, elapsed:window.__cg.story.elapsed, repaired:window.__cg.state.repaired, finale:window.__cg.state.finaleDone, errors:window.__cg.errors })');
     const shot = await cdp('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false });
     await writeFile(path.join(output, 'm3-story-ending.png'), Buffer.from(shot.data, 'base64'));
-    if (!storyComplete || storyStatus.elapsed < 90 || storyStatus.elapsed > 130 || JSON.stringify(storyStatus.repaired) !== '[true,true,true]' || !storyStatus.finale || storyStatus.errors.length || !closingCardSeen) throw new Error(`A-07 story check failed: ${JSON.stringify({ storyStatus, closingCardSeen })}`);
+    if (!storyComplete || storyStatus.elapsed < 90 || storyStatus.elapsed > 130 || JSON.stringify(storyStatus.repaired) !== '[true,true,true]' || !storyStatus.finale || storyStatus.errors.length || !closingCardSeen || JSON.stringify(await evaluate('window.__cg.fountain.history')) !== '["spray","fill","complete","done"]') throw new Error(`A-07 story check failed: ${JSON.stringify({ storyStatus, closingCardSeen })}`);
     // STATUS #12: across all of chapter 4 (greenhouse beat and finale), sampled every 0.1 s, the camera
     // must stay below the roof line (y < 2.8) whenever it is over the greenhouse footprint (x -2.1..3.1, z 5.55..9.45).
     const greenhouseCamera = await evaluate(`(() => { const rec = window.__cg.__camRec, d = rec.data, start = rec.chapterStart[4]; const samples = []; let j = 0; for (let t = start; t <= rec.end + 1e-6; t += 0.1) { while (j + 1 < rec.n && d[(j + 1) * 5] <= t) j++; const i = j * 5; const p = [d[i + 2], d[i + 3], d[i + 4]]; const inside = p[0] > -2.1 && p[0] < 3.1 && p[2] > 5.55 && p[2] < 9.45; samples.push({ t: +(t - start).toFixed(1), p: p.map((v) => +v.toFixed(2)), inside, ok: !inside || p[1] < 2.8 }); } const inside = samples.filter((s) => s.inside); return { chapterStart: rec.chapterStart, frames: rec.n, samples: samples.length, insideSamples: inside.length, maxInsideY: inside.length ? Math.max(...inside.map((s) => s.p[1])) : null, bad: samples.filter((s) => !s.ok), walkingFrames: rec.walking, walkingInFramePct: rec.walking ? +(100 * rec.walkingInFrame / rec.walking).toFixed(1) : 0 }; })()`);
     if (greenhouseCamera.samples < 100 || greenhouseCamera.bad.length) throw new Error(`Chapter 4 camera went above the greenhouse roof: ${JSON.stringify(greenhouseCamera)}`);
     // Story framing: Tiko must be fully in frame (head and feet on screen) while he walks.
     if (greenhouseCamera.walkingFrames < 50 || greenhouseCamera.walkingInFramePct < 95) throw new Error(`Tiko left the frame while walking in Story: ${JSON.stringify({ walkingFrames: greenhouseCamera.walkingFrames, walkingInFramePct: greenhouseCamera.walkingInFramePct })}`);
-    m3Story = { handoverDelta, bounds, chapterJump, chapterReset, pauseBefore, pauseAfter, restartState, firstChapterCard, openingSad, closingCardSeen, greenhouseCamera, result: storyStatus };
+    m3Story = { fountainPause, fountainJump, fountainHistory: await evaluate('window.__cg.fountain.history'), handoverDelta, bounds, chapterJump, chapterReset, pauseBefore, pauseAfter, restartState, firstChapterCard, openingSad, closingCardSeen, greenhouseCamera, result: storyStatus };
   }
   if (process.env.CG_M2_ACTION !== 'sequence' && !m3Interact && !m3Story) await delay(30000);
   let t2Quality = null;
@@ -349,12 +371,12 @@ try {
   await cdp('Page.navigate', { url: parameterUrl });
   let parameterReady = false;
   for (let i = 0; i < 100; i++) { parameterReady = await evaluate('Boolean(window.__cg?.ready)'); if (parameterReady) break; await delay(100); }
-  const parameterState = await evaluate(`({ mode: window.__cg?.state.mode, repaired: window.__cg?.state.repaired, camera: window.__cg?.camera.position.toArray(), autostart: document.querySelector('.loading')?.classList.contains('hidden'), uiHidden: document.querySelector('.overlay')?.hidden })`);
+  const parameterState = await evaluate(`({ fountain: { phase: window.__cg?.fountain.phase, level: window.__cg?.fountain.level }, mode: window.__cg?.state.mode, repaired: window.__cg?.state.repaired, camera: window.__cg?.camera.position.toArray(), autostart: document.querySelector('.loading')?.classList.contains('hidden'), uiHidden: document.querySelector('.overlay')?.hidden })`);
   const parameterErrors = await evaluate('window.__cg?.errors ?? []');
   const expectedCamera = JSON.stringify(parameterState.camera?.map((n) => Math.round(n * 100) / 100));
   const externalRequests = requests.filter((url) => /^https?:/.test(url) && new URL(url).origin !== origin);
   if (stateErrors?.length || parameterErrors?.length || browserErrors.length || externalRequests.length) throw new Error(`Browser errors or external requests: ${JSON.stringify({ stateErrors, parameterErrors, browserErrors, externalRequests })}`);
-  if (!parameterReady || parameterState.mode !== 'interact' || JSON.stringify(parameterState.repaired) !== '[true,false,true]' || expectedCamera !== '[12,10,12]' || !parameterState.autostart || !parameterState.uiHidden) {
+  if (!parameterReady || parameterState.mode !== 'interact' || JSON.stringify(parameterState.repaired) !== '[true,false,true]' || expectedCamera !== '[12,10,12]' || !parameterState.autostart || !parameterState.uiHidden || parameterState.fountain.phase !== 'frozen' || parameterState.fountain.level !== 0) {
     throw new Error(`URL parameter check failed: ${JSON.stringify({ parameterReady, parameterState })}`);
   }
   if (Math.abs(actor.height - 1.6) > 0.02 || (!m2Sequence && !actor.idleRunning) || (m2Sequence && !actor.danceRunning) || actor.mixerTime < 5 || actor.castsShadow < 1) throw new Error(`Tiko animation check failed: ${JSON.stringify(actor)}`);

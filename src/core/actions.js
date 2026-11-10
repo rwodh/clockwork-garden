@@ -31,7 +31,13 @@ export async function repair(id) {
       await runtime.tiko.playOnce('Punch');
       if (!isCurrent(generation)) return false;
       runtime.spark?.(id);
+      // Fountain SPRAY: the first hit starts the jet; it builds while Tiko lands the second.
+      if (id === 1 && hit === 0) {
+        setFountainPhase('spray');
+        tween(state.fountain, 'spray', 1, 0.9, 'easeOutCubic');
+      }
     }
+    if (id === 1 && !await fountainFillAndOverflow(generation)) return false;
     state.repaired[id] = true;
     state.waveGlow[id] = 1;
     runtime.tiko.surprise?.();
@@ -41,6 +47,7 @@ export async function repair(id) {
       tween(state.life, id, 1, 2.5, 'easeOutCubic'),
     ]);
     if (!isCurrent(generation)) return false;
+    if (id === 1) setFountainPhase('done');
     await runtime.tiko.playOnce('ThumbsUp');
     if (!isCurrent(generation)) return false;
     state.busy = false;
@@ -52,6 +59,36 @@ export async function repair(id) {
   } finally {
     if (isCurrent(generation) && state.busy) state.busy = false;
   }
+}
+
+function setFountainPhase(phase) {
+  state.fountain.phase = phase;
+  state.fountain.history.push(phase);
+}
+
+function setFountain(restored) {
+  const fountain = state.fountain;
+  fountain.phase = restored ? 'done' : 'frozen';
+  fountain.level = restored ? 1 : 0;
+  fountain.spray = restored ? 1 : 0;
+  fountain.ring = 0;
+  fountain.glow = 0;
+  fountain.history.length = 0;
+}
+
+// Fountain FILL then COMPLETE. All timing is tweens, i.e. the scene clock (paused with Story, cancelled by Reset).
+// FILL: the water surface rises from the basin floor to just under the rim (eased).
+// COMPLETE: an overflow ring runs from the centre to the rim with a brief glow (water shader uniforms);
+// the shared restoration wave starts once the ring is part-way out, so the beat only grows by ~1.5 s.
+async function fountainFillAndOverflow(generation) {
+  const fountain = state.fountain;
+  setFountainPhase('fill');
+  if (!await tween(fountain, 'level', 1, 1.1, 'easeInOutCubic') || !isCurrent(generation)) return false;
+  setFountainPhase('complete');
+  tween(fountain, 'glow', 1, 0.15, 'easeOutCubic').then((ok) => ok && tween(fountain, 'glow', 0, 1.1, 'linear'));
+  if (!await tween(fountain, 'ring', 0.45, 0.4, 'linear') || !isCurrent(generation)) return false;
+  tween(fountain, 'ring', 1, 0.5, 'linear');
+  return true;
 }
 
 export async function finale() {
@@ -90,6 +127,7 @@ export function resetWorld() {
   state.finaleDone = false;
   state.storyPlaying = false;
   state.chapter = 0;
+  setFountain(false);
   runtime.tiko?.reset();
   runtime.sky?.setRestore(0);
   runtime.clearSparks?.();
@@ -111,6 +149,7 @@ export function applyInitialRepairs(bits) {
     state.waveRadius[i] = restored ? machineWaveRadius : 0;
     state.waveGlow[i] = 0;
   }
+  setFountain(state.repaired[1]); // finished state, no animation
   if (state.repaired.every(Boolean)) {
     state.finaleDone = true;
     state.waveRadius[3] = 40;

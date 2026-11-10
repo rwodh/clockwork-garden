@@ -113,7 +113,11 @@ export function createRepairSparks(scene, workSpots) {
 
 export function createFountainSpray(parent) {
   const emitter = createEmitter(parent, 56, 0xbce9ec, { continuous: true, life: 1.5, size: 0.12, rate: 0.8, gravity: 1.25, spread: 0.34, upward: true, additive: false, seed: 23 });
-  emitter.points.position.y = 0.58;
+  // v1.0 regression: once the water shader compiled, the opaque-ish water disc (alpha 0.9, drawn after the
+  // spray) covered the jet, and its origin (y 0.58) sat under the surface. Start above the full water line
+  // (y 0.68) and draw after the water so the m4 spray shows again.
+  emitter.points.position.y = 0.72;
+  emitter.points.renderOrder = 1;
   emitter.setLife(0);
   return emitter;
 }

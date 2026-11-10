@@ -2,7 +2,9 @@ import * as THREE from 'three';
 import { gardenUniforms } from './gardenMaterial.js';
 
 export function makeWaterMaterial(initialLife = 0) {
-  const uniforms = { ...gardenUniforms, uLife: { value: initialLife } };
+  // uRing (0..1): radius of the fountain's overflow ring as a fraction of the disc; uGlow: brief bright pulse.
+  // Both stay 0 for the pond.
+  const uniforms = { ...gardenUniforms, uLife: { value: initialLife }, uRing: { value: 0 }, uGlow: { value: 0 } };
   const material = new THREE.ShaderMaterial({
     uniforms,
     transparent: true,
@@ -31,10 +33,14 @@ export function makeWaterMaterial(initialLife = 0) {
       uniform float uWaveRadius[4];
       uniform float uWaveGlow[4];
       uniform vec3 uRimColor;
+      uniform float uRing;
+      uniform float uGlow;
       varying vec2 vUv;
       varying vec3 vWorldPosition;
       varying vec3 vWorldNormal;
       void main() {
+        float discR = length(vUv - 0.5) * 2.0; // 0 at the centre, 1 at the edge of the disc
+        float ringFront = uRing * (1.0 - uRing) * 4.0 * (1.0 - smoothstep(0.0, 0.1, abs(discR - uRing)));
         float restored = 0.0;
         float rim = 0.0;
         for (int i = 0; i < 4; i++) {
@@ -48,7 +54,8 @@ export function makeWaterMaterial(initialLife = 0) {
         float fresnel = 1.0 - abs(dot(normalize(vWorldNormal), normalize(cameraPosition - vWorldPosition)));
         vec3 ice = vec3(0.61, 0.68, 0.70) + ripple * 0.012;
         vec3 water = vec3(0.19, 0.48, 0.58) + ripple * 0.055;
-        vec3 color = mix(ice, water, aliveAmt) + highlight * vec3(0.42, 0.7, 0.74) + fresnel * aliveAmt * vec3(0.08, 0.16, 0.18) + uRimColor * rim;
+        vec3 color = mix(ice, water, aliveAmt) + highlight * vec3(0.42, 0.7, 0.74) + fresnel * aliveAmt * vec3(0.08, 0.16, 0.18) + uRimColor * rim
+          + vec3(0.8, 0.95, 1.0) * ringFront * 0.85 + uRimColor * uGlow * (0.6 - 0.3 * discR);
         gl_FragColor = vec4(color, mix(0.76, 0.9, aliveAmt));
         #include <colorspace_fragment>
       }

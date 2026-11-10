@@ -158,7 +158,7 @@ export function createMachines(scene) {
   greenhouse.userData.lamp = lamp;
   greenhouse.userData.flowers = planters;
 
-  function update(dt, time, life) {
+  function update(dt, time, life, fountain) {
     const omegaA = life[0] * 2.2;
     const omegaB = -omegaA * 12 / 24;
     const omegaC = -omegaB * 24 / 8;
@@ -167,10 +167,19 @@ export function createMachines(scene) {
     hub.rotation.z += omegaA * dt;
     for (let i = 0; i < gears.length; i++) gears[i].rotation.z += speeds[i] * dt;
 
-    fountainWater.material.uniforms.uLife.value = life[1];
-    const rise = 0.5 * life[1];
-    fountainWater.position.y = 0.52 + rise;
-    fountainWater.scale.setScalar(0.22 + 0.78 * life[1]);
+    // Water surface from the basin floor (y 0.42) to just under the rim (y 0.72). The basin's inner wall
+    // runs from radius 1.15 at y 0.42 to 1.5 at y 0.72, so the disc radius follows the wall, 4 cm inside it.
+    // Frozen/empty: the small ice puddle (radius 0.25) on the floor.
+    const level = fountain.level;
+    const waterY = 0.43 + 0.25 * level;
+    const wallRadius = 1.15 + (waterY - 0.42) / 0.3 * 0.35;
+    const spread = THREE.MathUtils.smoothstep(level, 0, 0.2);
+    fountainWater.position.y = waterY;
+    fountainWater.scale.setScalar((0.25 + (wallRadius - 0.04 - 0.25) * spread) / 1.15);
+    const waterUniforms = fountainWater.material.uniforms;
+    waterUniforms.uLife.value = Math.max(life[1], Math.min(1, level * 6)); // liquid as soon as it flows
+    waterUniforms.uRing.value = fountain.ring;
+    waterUniforms.uGlow.value = fountain.glow;
 
     door.rotation.y = -0.95 * life[2];
     vent.rotation.x = -0.42 * life[2];
