@@ -35,7 +35,7 @@ export function createIsland(scene) {
   pond.position.set(3.5, 0.035, 3);
   scene.add(pond);
 
-  const rockMat = makeGardenMaterial(0x687174);
+  const rockMat = makeGardenMaterial(0x9a9186);
   const rockGeo = new THREE.DodecahedronGeometry(1, 0);
   const rocks = new THREE.InstancedMesh(rockGeo, rockMat, 34);
   const dummy = new THREE.Object3D();

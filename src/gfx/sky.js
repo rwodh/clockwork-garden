@@ -10,13 +10,13 @@ export function createSky(scene) {
     uniforms: {
       uTopFrozen: { value: new THREE.Color(0xa9bac0) },
       uBottomFrozen: { value: new THREE.Color(0xd1c9b8) },
-      uTopWarm: { value: new THREE.Color(0x75b6d5) },
-      uBottomWarm: { value: new THREE.Color(0xf3c989) },
+      uTopWarm: { value: new THREE.Color(0x2f86d6) },
+      uBottomWarm: { value: new THREE.Color(0xffd9a8) },
       uRestore: { value: 0 },
     },
     vertexShader: `varying vec3 vDirection; void main(){ vDirection=normalize(position); gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
     fragmentShader: `uniform vec3 uTopFrozen; uniform vec3 uBottomFrozen; uniform vec3 uTopWarm; uniform vec3 uBottomWarm; uniform float uRestore; varying vec3 vDirection; void main(){
- float h=smoothstep(-0.42,0.68,vDirection.y); vec3 cold=mix(uBottomFrozen,uTopFrozen,h); vec3 warm=mix(uBottomWarm,uTopWarm,h); gl_FragColor=vec4(mix(cold,warm,uRestore),1.0);
+ float h=smoothstep(-0.30,0.38,vDirection.y); vec3 cold=mix(uBottomFrozen,uTopFrozen,h); vec3 warm=mix(uBottomWarm,uTopWarm,h); gl_FragColor=vec4(mix(cold,warm,uRestore),1.0);
 #include <colorspace_fragment>
 }`,
   });
@@ -24,7 +24,7 @@ export function createSky(scene) {
   dome.frustumCulled = false;
   scene.add(dome);
 
-  const cloudMaterial = new THREE.MeshToonMaterial({ color: 0xc8cfca, transparent: true, opacity: 0.76, depthWrite: false });
+  const cloudMaterial = new THREE.MeshToonMaterial({ color: 0xf3f1ea, transparent: true, opacity: 0.9, depthWrite: false });
   const puffGeometry = [];
   for (let j = 0; j < 4; j++) {
     const geometry = new THREE.IcosahedronGeometry(1, 1);

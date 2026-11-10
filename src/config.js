@@ -12,13 +12,15 @@ export const WORK_SPOTS = [
   [4.6, 0, -2.9],
   [0.5, 0, 5],
 ];
+// Restored (true) colours. The frozen look is derived from these in gardenMaterial.js
+// (luminance + cool tint), so every material keeps its own light/dark structure when grey.
 export const COLORS = {
-  frozen: 0x9ba6a8,
-  stone: 0x555e62,
-  path: 0x9a9182,
+  frozen: 0x86c45e, // island top / meadow (name kept for API stability)
+  stone: 0x8d7b69,
+  path: 0xd8bb8c,
   sky: 0x99aeb8,
-  grass: 0x74847f,
-  trunk: 0x827a6e,
-  leaf: 0x87928c,
+  grass: 0x5aa83f,
+  trunk: 0x8a5b3a,
+  leaf: 0x4fae52,
   metal: 0x59656b,
 };

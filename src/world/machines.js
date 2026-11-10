@@ -66,9 +66,9 @@ function mergeStaticMeshes(root, movingParts = []) {
 
 export function createMachines(scene) {
   const roots = [];
-  const gray = 0x788286;
-  const metal = 0x59666b;
-  const wood = 0x777c79;
+  const gray = 0xeadfc6; // plaster walls / fountain base
+  const metal = 0xc1523f; // windmill roof
+  const wood = 0xb8825a; // sails
 
   const windmill = new THREE.Group();
   windmill.name = 'Windmill';
@@ -80,7 +80,7 @@ export function createMachines(scene) {
   const hub = new THREE.Group();
   hub.position.set(0, 5.3, 0.82);
   windmill.add(hub);
-  mesh(new THREE.SphereGeometry(0.36, 12, 8), mat(metal), hub);
+  mesh(new THREE.SphereGeometry(0.36, 12, 8), mat(0x5d6b76), hub);
   for (let i = 0; i < 4; i++) {
     const arm = new THREE.Group();
     arm.rotation.z = i * Math.PI / 2;
@@ -95,7 +95,7 @@ export function createMachines(scene) {
     gear.position.set(x, 0.8, 1.12);
     gear.rotation.z = [0, Math.PI / 24, Math.PI / 8][i];
     windmill.add(gear);
-    mesh(gearShape(gearRadii[i], gearTeeth[i]), mat(0x6b7478), gear);
+    mesh(gearShape(gearRadii[i], gearTeeth[i]), mat(0xd9a441), gear);
     return gear;
   });
   windmill.userData.hub = hub;
@@ -108,7 +108,7 @@ export function createMachines(scene) {
   scene.add(fountain);
   roots.push(fountain);
   const profile = [new THREE.Vector2(0, 0.1), new THREE.Vector2(1.15, 0.1), new THREE.Vector2(1.7, 0.55), new THREE.Vector2(1.8, 0.72), new THREE.Vector2(1.5, 0.72), new THREE.Vector2(1.15, 0.42), new THREE.Vector2(0, 0.42)];
-  mesh(new THREE.LatheGeometry(profile, 32), mat(gray), fountain);
+  mesh(new THREE.LatheGeometry(profile, 32), mat(0xd8cdb8), fountain);
   const fountainWater = mesh(new THREE.CircleGeometry(1.15, 48), makeWaterMaterial(), fountain, [0, 0.52, 0]);
   fountainWater.rotation.x = -Math.PI / 2;
   fountain.userData.water = fountainWater;
@@ -118,8 +118,8 @@ export function createMachines(scene) {
   greenhouse.position.set(...MACHINE_POSITIONS[2]);
   scene.add(greenhouse);
   roots.push(greenhouse);
-  const frame = mat(0x727c7b);
-  const glass = new THREE.MeshBasicMaterial({ color: 0x9ca9a9, transparent: true, opacity: 0.42, side: THREE.DoubleSide });
+  const frame = mat(0x3f8a73);
+  const glass = new THREE.MeshBasicMaterial({ color: 0xa9d6d0, transparent: true, opacity: 0.36, side: THREE.DoubleSide });
   for (const x of [-2.4, 2.4]) for (const z of [-1.7, 1.7]) mesh(new THREE.BoxGeometry(0.14, 2.8, 0.14), frame, greenhouse, [x, 1.4, z]);
   for (const z of [-1.7, 1.7]) mesh(new THREE.BoxGeometry(4.9, 0.14, 0.14), frame, greenhouse, [0, 2.8, z]);
   for (const x of [-2.4, 2.4]) mesh(new THREE.BoxGeometry(0.14, 0.14, 3.4), frame, greenhouse, [x, 2.8, 0]);
@@ -140,13 +140,13 @@ export function createMachines(scene) {
   ventPanel.castShadow = false;
   const planters = [];
   for (const x of [-1.35, 1.25]) {
-    mesh(new THREE.BoxGeometry(1.45, 0.35, 0.78), mat(0x777e7b), greenhouse, [x, 0.4, 0.25]);
+    mesh(new THREE.BoxGeometry(1.45, 0.35, 0.78), mat(0x9b6b46), greenhouse, [x, 0.4, 0.25]);
     for (let i = 0; i < 3; i++) {
       const flower = new THREE.Group();
       flower.position.set(x + (i - 1) * 0.36, 0.58, 0.25 + (i % 2) * 0.14);
       greenhouse.add(flower);
-      mesh(new THREE.CylinderGeometry(0.035, 0.05, 0.32, 5), mat(0x758177), flower, [0, 0.16, 0]);
-      mesh(new THREE.SphereGeometry(0.16, 8, 6), mat([0xc29a9b, 0xd6b270, 0xa0b49a][i], { bloom: true }), flower, [0, 0.37, 0]);
+      mesh(new THREE.CylinderGeometry(0.035, 0.05, 0.32, 5), mat(0x4f9a3c), flower, [0, 0.16, 0]);
+      mesh(new THREE.SphereGeometry(0.16, 8, 6), mat([0xe8708f, 0xf5b942, 0xa97be0][i], { bloom: true }), flower, [0, 0.37, 0]);
       planters.push(flower);
     }
   }

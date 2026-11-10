@@ -34,8 +34,8 @@ renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.toneMapping = THREE.NoToneMapping;
 document.querySelector('#app').prepend(renderer.domElement);
 
-scene.add(new THREE.HemisphereLight(0xdce5e5, 0x5c5c59, 2.1));
-const sun = new THREE.DirectionalLight(0xffefcf, 3.1);
+scene.add(new THREE.HemisphereLight(0xeaf3ff, 0x6f7a62, 1.35));
+const sun = new THREE.DirectionalLight(0xfff0d2, 2.5);
 sun.position.set(-9, 19, 11);
 sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048);
