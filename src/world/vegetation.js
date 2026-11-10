@@ -37,21 +37,27 @@ export function createVegetation(scene) {
     [-10.5, -7.3], [-11, 3.9], [-5, 9.8], [7.9, 8], [10.3, 1.3], [2.7, -10.7],
     [-1.8, -10.5], [10.4, -6.8],
   ];
-  for (const [x, z] of trees) {
-    if (Math.hypot(x, z) > ISLAND_RADIUS - 1.5) continue;
-    const tree = new THREE.Group();
-    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.38, 2.4, 7), trunkMat);
-    trunk.position.y = 1.2; trunk.castShadow = true; tree.add(trunk);
-    const crowns = [];
-    for (let i = 0; i < 3; i++) {
-      const geometry = new THREE.IcosahedronGeometry(1.05 - i * 0.14, 1);
-      const position = new THREE.Vector3((i - 1) * 0.58, 2.25 + i * 0.5, (i % 2) * 0.25);
-      const scale = new THREE.Vector3(1, 0.9, 0.88);
-      geometry.applyMatrix4(new THREE.Matrix4().compose(position, new THREE.Quaternion(), scale));
-      crowns.push(geometry);
-    }
-    const crown = new THREE.Mesh(mergeGeometries(crowns), leafMat);
-    crown.castShadow = true; tree.add(crown);
-    tree.position.set(x, 0, z); scene.add(tree);
+  const treePositions = trees.filter(([x, z]) => Math.hypot(x, z) <= ISLAND_RADIUS - 1.5);
+  const trunk = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.22, 0.38, 2.4, 7), trunkMat, treePositions.length);
+  const crowns = [];
+  for (let i = 0; i < 3; i++) {
+    const geometry = new THREE.IcosahedronGeometry(1.05 - i * 0.14, 1);
+    const position = new THREE.Vector3((i - 1) * 0.58, 2.25 + i * 0.5, (i % 2) * 0.25);
+    const scale = new THREE.Vector3(1, 0.9, 0.88);
+    geometry.applyMatrix4(new THREE.Matrix4().compose(position, new THREE.Quaternion(), scale));
+    crowns.push(geometry);
   }
+  const crown = new THREE.InstancedMesh(mergeGeometries(crowns), leafMat, treePositions.length);
+  const treeMatrix = new THREE.Object3D();
+  treePositions.forEach(([x, z], index) => {
+    treeMatrix.position.set(x, 1.2, z); treeMatrix.updateMatrix(); trunk.setMatrixAt(index, treeMatrix.matrix);
+    treeMatrix.position.set(x, 0, z); crown.setMatrixAt(index, treeMatrix.matrix);
+  });
+  trunk.castShadow = true; trunk.receiveShadow = true; trunk.instanceMatrix.needsUpdate = true;
+  crown.castShadow = true; crown.receiveShadow = true; crown.instanceMatrix.needsUpdate = true;
+  scene.add(trunk, crown);
+  return {
+    grass,
+    setGrassCount(count) { grass.count = Math.max(1, Math.min(5000, count)); grass.instanceMatrix.needsUpdate = true; },
+  };
 }

@@ -34,6 +34,7 @@ export async function repair(id) {
     }
     state.repaired[id] = true;
     state.waveGlow[id] = 1;
+    runtime.tiko.surprise?.();
     await Promise.all([
       tween(state.waveRadius, id, machineWaveRadius, 3.5, 'easeOutCubic'),
       tween(state.waveGlow, id, 0, 3.5, 'linear'),
@@ -59,6 +60,7 @@ export async function finale() {
   const generation = actionGeneration;
   state.busy = true;
   state.waveGlow[3] = 1;
+  runtime.petals?.burst();
   runtime.tiko.play('Dance');
   try {
     await Promise.all([
@@ -69,6 +71,7 @@ export async function finale() {
     if (!isCurrent(generation)) return false;
     state.finaleDone = true;
     state.busy = false;
+    runtime.tiko.expression?.('Neutral');
     return true;
   } catch (error) {
     if (isCurrent(generation)) state.busy = false;
@@ -90,6 +93,7 @@ export function resetWorld() {
   runtime.tiko?.reset();
   runtime.sky?.setRestore(0);
   runtime.clearSparks?.();
+  runtime.petals?.clear();
   stats.repairs.fill(0);
   stats.finaleStarts = 0;
 }

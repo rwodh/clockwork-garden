@@ -1,7 +1,7 @@
 import './ui.css';
 import creditsText from '../../CREDITS.md?raw';
 
-export function createUI({ onMode, onBegin, onPause, onRestart, onReset }) {
+export function createUI({ onMode, onBegin, onPause, onRestart, onReset, onChapter }) {
   const app = document.querySelector('#app');
   const overlay = document.createElement('div');
   overlay.className = 'overlay';
@@ -10,7 +10,7 @@ export function createUI({ onMode, onBegin, onPause, onRestart, onReset }) {
     <button class="reset" aria-label="Reset garden">Reset</button>
     <div class="hint" aria-live="polite">A quiet place waiting to wake.</div>
     <div class="chapter-card" aria-live="polite"><span></span></div>
-    <nav class="storybar" aria-label="Story controls"><button data-story="toggle">Pause</button><button data-story="restart">Restart story</button></nav>
+    <nav class="storybar" aria-label="Story controls"><button data-story="toggle">Pause</button><button data-story="restart">Restart story</button><div class="chapter-dots" aria-label="Jump to chapter"><button data-chapter="0" aria-label="Frozen Garden"></button><button data-chapter="1" aria-label="Windmill"></button><button data-chapter="2" aria-label="Fountain"></button><button data-chapter="3" aria-label="Greenhouse"></button></div></nav>
     <nav class="modebar" aria-label="View mode"><button data-mode="story">Story</button><button data-mode="explore" class="active">Explore</button><button data-mode="interact">Interact</button></nav>
     <button class="credits-open">Credits</button>
     <div class="hover-label" aria-live="polite"></div>
@@ -27,6 +27,7 @@ export function createUI({ onMode, onBegin, onPause, onRestart, onReset }) {
   for (const button of overlay.querySelectorAll('[data-mode]')) button.addEventListener('click', () => onMode(button.dataset.mode));
   overlay.querySelector('[data-story="toggle"]').addEventListener('click', onPause);
   overlay.querySelector('[data-story="restart"]').addEventListener('click', onRestart);
+  overlay.querySelectorAll('[data-chapter]').forEach((button) => button.addEventListener('click', () => onChapter(Number(button.dataset.chapter))));
   overlay.querySelector('.reset').addEventListener('click', onReset);
   overlay.querySelector('.credits-open').addEventListener('click', () => { creditsPanel.hidden = false; });
   overlay.querySelector('.credits-close').addEventListener('click', () => { creditsPanel.hidden = true; });
@@ -37,10 +38,11 @@ export function createUI({ onMode, onBegin, onPause, onRestart, onReset }) {
     overlay.querySelector('.storybar').hidden = mode !== 'story';
   }
 
-  function showChapter(title) {
+  function showChapter(title, index = -1) {
     const card = overlay.querySelector('.chapter-card');
     card.querySelector('span').textContent = title;
     card.classList.add('shown');
+    overlay.querySelectorAll('[data-chapter]').forEach((button) => button.classList.toggle('active', Number(button.dataset.chapter) === index));
     clearTimeout(showChapter.timer);
     showChapter.timer = setTimeout(() => card.classList.remove('shown'), 2800);
   }
@@ -55,7 +57,7 @@ export function createUI({ onMode, onBegin, onPause, onRestart, onReset }) {
       if (ratio >= 1) { loading.querySelector('.loading-status').textContent = 'The garden is ready'; beginButton.disabled = false; }
     },
     showChapter,
-    showClosing(title) { showChapter(title); },
+    showClosing(title) { showChapter(title, -1); },
     showHint(mode, text) { overlay.querySelector('.hint').textContent = `${mode} · ${text}`; },
     setPaused(paused) { overlay.querySelector('[data-story="toggle"]').textContent = paused ? 'Resume' : 'Pause'; },
     setHover(label, event) {

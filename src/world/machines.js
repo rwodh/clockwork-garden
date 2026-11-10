@@ -112,15 +112,6 @@ export function createMachines(scene) {
   const fountainWater = mesh(new THREE.CircleGeometry(1.15, 48), makeWaterMaterial(), fountain, [0, 0.52, 0]);
   fountainWater.rotation.x = -Math.PI / 2;
   fountain.userData.water = fountainWater;
-  const sprayCount = 24;
-  const sprayPositions = new Float32Array(sprayCount * 3);
-  const spraySeeds = Array.from({ length: sprayCount }, (_, i) => (i * 0.61803398875) % 1);
-  const sprayGeometry = new THREE.BufferGeometry();
-  sprayGeometry.setAttribute('position', new THREE.BufferAttribute(sprayPositions, 3));
-  const spray = new THREE.Points(sprayGeometry, new THREE.PointsMaterial({ color: 0xb8e4e2, size: 0.12, transparent: true, opacity: 0.82, depthWrite: false }));
-  spray.frustumCulled = false;
-  spray.visible = false;
-  fountain.add(spray);
 
   const greenhouse = new THREE.Group();
   greenhouse.name = 'Greenhouse';
@@ -185,16 +176,6 @@ export function createMachines(scene) {
     vent.rotation.x = -0.42 * life[2];
     lamp.intensity = 2.4 * life[2];
     for (let i = 0; i < planters.length; i++) planters[i].scale.setScalar(0.3 + 0.7 * life[2]);
-    spray.visible = life[1] > 0.05;
-    for (let i = 0; i < sprayCount; i++) {
-      const seed = spraySeeds[i];
-      const phase = (time * 0.72 + seed) % 1;
-      const angle = seed * Math.PI * 2;
-      sprayPositions[i * 3] = Math.cos(angle) * (0.05 + phase * 0.22);
-      sprayPositions[i * 3 + 1] = 0.55 + phase * 1.5 * life[1];
-      sprayPositions[i * 3 + 2] = Math.sin(angle) * (0.05 + phase * 0.22);
-    }
-    sprayGeometry.attributes.position.needsUpdate = true;
   }
 
   mergeStaticMeshes(windmill, [hub, ...gears]);

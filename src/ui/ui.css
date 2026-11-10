@@ -17,6 +17,9 @@ button:disabled { cursor: wait; opacity: .5; }
 .modebar, .storybar { position: absolute; bottom: 24px; display: flex; gap: 5px; padding: 6px; border: 1px solid #ffffff88; border-radius: 999px; background: #f3eee0d9; box-shadow: 0 12px 35px #26323824; pointer-events: auto; backdrop-filter: blur(14px); }
 .modebar { left: 50%; transform: translateX(-50%); }
 .storybar { left: 24px; }
+.chapter-dots { display: flex; align-items: center; gap: 4px; padding: 0 5px; border-left: 1px solid #34464c44; }
+.chapter-dots button { width: 12px; height: 12px; padding: 0; border: 1px solid #64777a; background: transparent; }
+.chapter-dots button.active { background: #dbab65; border-color: #b67f3e; box-shadow: 0 0 0 2px #dbab6533; }
 .modebar button.active { background: #34464c; color: #f5f1e7; }
 .hint { position: absolute; bottom: 84px; left: 50%; transform: translateX(-50%); color: #f6f2e8; font-size: 13px; text-shadow: 0 1px 8px #33434a; white-space: nowrap; }
 .chapter-card { position: absolute; top: 18%; left: 50%; transform: translate(-50%, -8px); padding: 13px 24px; border: 1px solid #ffffff90; border-radius: 999px; background: #f3eee0e8; font-family: Georgia, serif; font-size: 20px; opacity: 0; transition: opacity .6s ease, transform .6s ease; }

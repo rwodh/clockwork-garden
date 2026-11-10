@@ -17,8 +17,10 @@ export async function createTiko(scene, onProgress = () => {}) {
   root.scale.setScalar(TIKO_HEIGHT / height);
   const scaled = new THREE.Box3().setFromObject(root);
   root.position.y -= scaled.min.y;
+  const morphMeshes = [];
   root.traverse((object) => {
     if (!object.isMesh) return;
+    if (object.morphTargetDictionary && object.morphTargetInfluences) morphMeshes.push(object);
     object.castShadow = true;
     object.receiveShadow = true;
     const materials = Array.isArray(object.material) ? object.material : [object.material];
@@ -33,11 +35,39 @@ export async function createTiko(scene, onProgress = () => {}) {
   const actions = new Map(gltf.animations.map((clip) => [clip.name, mixer.clipAction(clip)]));
   const playCounts = {};
   const pendingOneShots = new Set();
+  let expressionTargets = { Sad: 0.7 };
+  let surprisedTimer = 0;
   let movingTo = null;
   let walkResolve = null;
   let faceTarget = null;
   let faceResolve = null;
   let currentAction = null;
+
+  function expression(name = 'Neutral', weight = 1) {
+    expressionTargets = name === 'Neutral' ? {} : { [name]: weight };
+    if (name === 'Surprised') surprisedTimer = 1.15;
+  }
+
+  function updateExpression(dt) {
+    if (surprisedTimer > 0) {
+      surprisedTimer -= dt;
+      if (surprisedTimer <= 0) expression('Neutral');
+    }
+    const blend = Math.min(1, dt * 7);
+    for (const mesh of morphMeshes) {
+      for (const [name, index] of Object.entries(mesh.morphTargetDictionary)) {
+        const target = expressionTargets[name] ?? 0;
+        mesh.morphTargetInfluences[index] = THREE.MathUtils.lerp(mesh.morphTargetInfluences[index], target, blend);
+      }
+    }
+  }
+
+  function morphValue(name) {
+    const values = morphMeshes.flatMap((mesh) => Object.entries(mesh.morphTargetDictionary)
+      .filter(([targetName]) => targetName === name)
+      .map(([, index]) => mesh.morphTargetInfluences[index]));
+    return values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : 0;
+  }
 
   function setAction(name, { once = false } = {}) {
     const action = actions.get(name);
@@ -125,6 +155,7 @@ export async function createTiko(scene, onProgress = () => {}) {
     mixer.stopAllAction();
     root.position.set(...START);
     root.quaternion.identity();
+    expression('Sad', 0.7);
     play('Idle');
   }
 
@@ -159,8 +190,10 @@ export async function createTiko(scene, onProgress = () => {}) {
       }
     }
     mixer.update(dt);
+    updateExpression(dt);
   }
 
   play('Idle');
-  return { root, mixer, actions, playCounts, currentAction: () => currentAction, play, playOnce, walkTo, face, reset, setPaused, update };
+  expression('Sad', 0.7);
+  return { root, mixer, actions, playCounts, currentAction: () => currentAction, play, playOnce, walkTo, face, reset, setPaused, expression, surprise: () => expression('Surprised', 1), morphValue, update, morphMeshes };
 }

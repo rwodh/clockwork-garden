@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 
-export function createPicking(camera, canvas, interactables, { getMode, getBusy, onHover, onRepair }) {
+export function createPicking(camera, canvas, interactables, { getMode, getBusy, onHover, onRepair, onReact }) {
   const raycaster = new THREE.Raycaster();
   const pointer = new THREE.Vector2();
   const down = new THREE.Vector2();
@@ -49,7 +49,8 @@ export function createPicking(camera, canvas, interactables, { getMode, getBusy,
     const distance = Math.hypot(event.clientX - down.x, event.clientY - down.y);
     if (distance >= 5 || getMode() !== 'interact' || getBusy()) return;
     const item = pick(event);
-    if (item) onRepair(item.id);
+    if (item?.type === 'reaction') onReact(item.id);
+    else if (item) onRepair(item.id);
   });
   canvas.addEventListener('pointerleave', () => { pressed = false; setHover(null); canvas.style.cursor = ''; });
   return { clear: () => setHover(null) };

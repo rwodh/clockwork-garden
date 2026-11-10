@@ -22,27 +22,28 @@ export function createSky(scene) {
   scene.add(dome);
 
   const cloudMaterial = new THREE.MeshToonMaterial({ color: 0xc8cfca, transparent: true, opacity: 0.76, depthWrite: false });
-  const cloudGeometry = new THREE.IcosahedronGeometry(1, 1);
-  const clouds = [];
+  const puffGeometry = [];
+  for (let j = 0; j < 4; j++) {
+    const geometry = new THREE.IcosahedronGeometry(1, 1);
+    const position = new THREE.Vector3((j - 1.5) * 0.9, Math.sin(j * 2) * 0.16, Math.cos(j * 3) * 0.2);
+    const scale = new THREE.Vector3(1.15, 0.45 + (j % 2) * 0.16, 0.66);
+    geometry.applyMatrix4(new THREE.Matrix4().compose(position, new THREE.Quaternion(), scale));
+    puffGeometry.push(geometry);
+  }
+  const cloudGeometry = mergeGeometries(puffGeometry);
+  const clouds = new THREE.InstancedMesh(cloudGeometry, cloudMaterial, 12);
+  clouds.frustumCulled = false;
+  const cloudItems = [];
+  const dummy = new THREE.Object3D();
   for (let i = 0; i < 12; i++) {
-    const cloud = new THREE.Group();
-    const lumps = 3 + i % 3;
-    const puffGeometry = [];
-    for (let j = 0; j < lumps; j++) {
-      const geometry = cloudGeometry.clone();
-      const position = new THREE.Vector3((j - (lumps - 1) / 2) * 0.9, Math.sin(j * 2) * 0.16, Math.cos(j * 3) * 0.2);
-      const scale = new THREE.Vector3(1.15, 0.45 + (j % 2) * 0.16, 0.66);
-      geometry.applyMatrix4(new THREE.Matrix4().compose(position, new THREE.Quaternion(), scale));
-      puffGeometry.push(geometry);
-    }
-    cloud.add(new THREE.Mesh(mergeGeometries(puffGeometry), cloudMaterial));
     const angle = i / 12 * Math.PI * 2;
     const radius = 23 + (i % 3) * 3;
-    cloud.position.set(Math.cos(angle) * radius, -3 + (i % 4) * 0.55, Math.sin(angle) * radius);
-    cloud.rotation.y = -angle;
-    scene.add(cloud);
-    clouds.push({ cloud, angle, radius, speed: 0.002 + (i % 4) * 0.0003 });
+    cloudItems.push({ angle, radius, height: -3 + (i % 4) * 0.55, speed: 0.002 + (i % 4) * 0.0003 });
+    dummy.position.set(Math.cos(angle) * radius, -3 + (i % 4) * 0.55, Math.sin(angle) * radius);
+    dummy.rotation.y = -angle; dummy.updateMatrix(); clouds.setMatrixAt(i, dummy.matrix);
   }
+  clouds.instanceMatrix.needsUpdate = true;
+  scene.add(clouds);
   const restore = { value: 0 };
   return {
     setRestore(value) { restore.value = value; material.uniforms.uRestore.value = value; },
@@ -54,11 +55,12 @@ export function createSky(scene) {
     },
     update(_dt, time) {
     material.uniforms.uRestore.value = restore.value;
-    for (const item of clouds) {
+    cloudItems.forEach((item, index) => {
       const a = item.angle + time * item.speed;
-      item.cloud.position.x = Math.cos(a) * item.radius;
-      item.cloud.position.z = Math.sin(a) * item.radius;
-    }
+      dummy.position.set(Math.cos(a) * item.radius, item.height, Math.sin(a) * item.radius);
+      dummy.rotation.y = -a; dummy.updateMatrix(); clouds.setMatrixAt(index, dummy.matrix);
+    });
+    clouds.instanceMatrix.needsUpdate = true;
     },
   };
 }
