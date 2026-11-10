@@ -1,0 +1,57 @@
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { COLORS, ISLAND_RADIUS } from '../config.js';
+import { makeGardenMaterial } from '../gfx/gardenMaterial.js';
+
+function seeded(seed) {
+  return () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+}
+
+export function createVegetation(scene) {
+  const random = seeded(42);
+  const bladeGeo = new THREE.ConeGeometry(0.09, 0.5, 3, 2);
+  bladeGeo.translate(0, 0.25, 0);
+  const grass = new THREE.InstancedMesh(bladeGeo, makeGardenMaterial(COLORS.grass), 5000);
+  grass.receiveShadow = true;
+  grass.castShadow = false;
+  const dummy = new THREE.Object3D();
+  let placed = 0;
+  while (placed < 5000) {
+    const x = (random() * 2 - 1) * 12.5;
+    const z = (random() * 2 - 1) * 12.5;
+    const r = Math.hypot(x, z);
+    if (r > 12.7 || (x > 2.5 && x < 6.2 && z > 0.4 && z < 5.7)) continue;
+    if (Math.hypot(x, z - 1) < 1.1 || Math.hypot(x + 7.5, z + 3) < 2 || Math.hypot(x - 6.5, z + 4) < 2 || Math.hypot(x - 0.5, z - 7.5) < 3) continue;
+    dummy.position.set(x, 0, z);
+    dummy.rotation.y = random() * Math.PI;
+    const scale = 0.5 + random() * 1.15;
+    dummy.scale.set(scale, scale, scale);
+    dummy.updateMatrix();
+    grass.setMatrixAt(placed++, dummy.matrix);
+  }
+  scene.add(grass);
+
+  const trunkMat = makeGardenMaterial(COLORS.trunk);
+  const leafMat = makeGardenMaterial(COLORS.leaf);
+  const trees = [
+    [-10.5, -7.3], [-11, 3.9], [-5, 9.8], [7.9, 8], [10.3, 1.3], [2.7, -10.7],
+    [-1.8, -10.5], [10.4, -6.8],
+  ];
+  for (const [x, z] of trees) {
+    if (Math.hypot(x, z) > ISLAND_RADIUS - 1.5) continue;
+    const tree = new THREE.Group();
+    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.38, 2.4, 7), trunkMat);
+    trunk.position.y = 1.2; trunk.castShadow = true; tree.add(trunk);
+    const crowns = [];
+    for (let i = 0; i < 3; i++) {
+      const geometry = new THREE.IcosahedronGeometry(1.05 - i * 0.14, 1);
+      const position = new THREE.Vector3((i - 1) * 0.58, 2.25 + i * 0.5, (i % 2) * 0.25);
+      const scale = new THREE.Vector3(1, 0.9, 0.88);
+      geometry.applyMatrix4(new THREE.Matrix4().compose(position, new THREE.Quaternion(), scale));
+      crowns.push(geometry);
+    }
+    const crown = new THREE.Mesh(mergeGeometries(crowns), leafMat);
+    crown.castShadow = true; tree.add(crown);
+    tree.position.set(x, 0, z); scene.add(tree);
+  }
+}
