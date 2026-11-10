@@ -1,6 +1,6 @@
 # Requirement status — SPEC 1.0
 
-Snapshot: pending Tier 2 commit on `main`; verification run 2026-11-10 with Chrome 157, SwiftShader and WebGL 2. Build target is Vite `dist/` with relative base `./`. `m3` is not tagged because T1-16's Firefox/laptop check remains outstanding. Cloudflare deployment is user-managed and deployment acceptance A-15 is `CUT` by user instruction.
+Snapshot: Tier 2 implementation commit `159b49f` on `main`; verification run 2026-11-10 with Chrome 157, SwiftShader and WebGL 2. Build target is Vite `dist/` with relative base `./`. `m3` is not tagged because T1-16's Firefox/laptop check remains outstanding. Cloudflare deployment is user-managed and deployment acceptance A-15 is `CUT` by user instruction.
 
 | ID | Status | Evidence | Notes |
 |---|---|---|---|
