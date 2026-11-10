@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { COLORS, ISLAND_RADIUS } from '../config.js';
 import { makeGardenMaterial } from '../gfx/gardenMaterial.js';
+import { makeWaterMaterial } from '../gfx/water.js';
 
 export function createIsland(scene) {
   const top = new THREE.Mesh(new THREE.CircleGeometry(ISLAND_RADIUS, 96), makeGardenMaterial(COLORS.frozen));
@@ -29,7 +30,7 @@ export function createIsland(scene) {
     scene.add(mesh);
   }
 
-  const pond = new THREE.Mesh(new THREE.CircleGeometry(2.4, 48), makeGardenMaterial(0x899397));
+  const pond = new THREE.Mesh(new THREE.CircleGeometry(2.4, 48), makeWaterMaterial());
   pond.rotation.x = -Math.PI / 2;
   pond.position.set(3.5, 0.035, 3);
   scene.add(pond);

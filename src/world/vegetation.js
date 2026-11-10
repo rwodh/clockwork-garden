@@ -11,7 +11,7 @@ export function createVegetation(scene) {
   const random = seeded(42);
   const bladeGeo = new THREE.ConeGeometry(0.09, 0.5, 3, 2);
   bladeGeo.translate(0, 0.25, 0);
-  const grass = new THREE.InstancedMesh(bladeGeo, makeGardenMaterial(COLORS.grass), 5000);
+  const grass = new THREE.InstancedMesh(bladeGeo, makeGardenMaterial(COLORS.grass, { sway: true }), 5000);
   grass.receiveShadow = true;
   grass.castShadow = false;
   const dummy = new THREE.Object3D();

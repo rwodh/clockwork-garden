@@ -1,14 +1,21 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { tween } from '../core/tween.js';
 
 export function createSky(scene) {
   const geometry = new THREE.SphereGeometry(180, 32, 20);
   const material = new THREE.ShaderMaterial({
     side: THREE.BackSide,
     depthWrite: false,
-    uniforms: { uTop: { value: new THREE.Color(0xa9bac0) }, uBottom: { value: new THREE.Color(0xd1c9b8) } },
+    uniforms: {
+      uTopFrozen: { value: new THREE.Color(0xa9bac0) },
+      uBottomFrozen: { value: new THREE.Color(0xd1c9b8) },
+      uTopWarm: { value: new THREE.Color(0x75b6d5) },
+      uBottomWarm: { value: new THREE.Color(0xf3c989) },
+      uRestore: { value: 0 },
+    },
     vertexShader: `varying vec3 vDirection; void main(){ vDirection=normalize(position); gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
-    fragmentShader: `uniform vec3 uTop; uniform vec3 uBottom; varying vec3 vDirection; void main(){ float h=smoothstep(-0.42,0.68,vDirection.y); gl_FragColor=vec4(mix(uBottom,uTop,h),1.0); }`,
+    fragmentShader: `uniform vec3 uTopFrozen; uniform vec3 uBottomFrozen; uniform vec3 uTopWarm; uniform vec3 uBottomWarm; uniform float uRestore; varying vec3 vDirection; void main(){ float h=smoothstep(-0.42,0.68,vDirection.y); vec3 cold=mix(uBottomFrozen,uTopFrozen,h); vec3 warm=mix(uBottomWarm,uTopWarm,h); gl_FragColor=vec4(mix(cold,warm,uRestore),1.0); }`,
   });
   const dome = new THREE.Mesh(geometry, material);
   dome.frustumCulled = false;
@@ -36,11 +43,22 @@ export function createSky(scene) {
     scene.add(cloud);
     clouds.push({ cloud, angle, radius, speed: 0.002 + (i % 4) * 0.0003 });
   }
-  return { update(_dt, time) {
+  const restore = { value: 0 };
+  return {
+    setRestore(value) { restore.value = value; material.uniforms.uRestore.value = value; },
+    restoreValue() { return restore.value; },
+    restoreTo(value, seconds) {
+      return tween(restore, 'value', value, seconds, 'easeOutCubic').then(() => {
+        material.uniforms.uRestore.value = restore.value;
+      });
+    },
+    update(_dt, time) {
+    material.uniforms.uRestore.value = restore.value;
     for (const item of clouds) {
       const a = item.angle + time * item.speed;
       item.cloud.position.x = Math.cos(a) * item.radius;
       item.cloud.position.z = Math.sin(a) * item.radius;
     }
-  } };
+    },
+  };
 }

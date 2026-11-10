@@ -8,6 +8,7 @@ const baseUrl = process.env.CG_URL ?? 'http://127.0.0.1:4173/?ui=0';
 const chrome = process.env.CHROME_PATH ?? 'C:/Program Files/Google/Chrome/Application/chrome.exe';
 const profile = await import('node:fs/promises').then(({ mkdtemp }) => mkdtemp(path.join(os.tmpdir(), 'cg-smoke-')));
 const output = path.resolve('reports/screens');
+const screenshotPrefix = process.env.CG_M2_ACTION ? 'm2' : 'm1';
 await mkdir(output, { recursive: true });
 const browser = spawn(chrome, [
   '--headless=new', '--no-sandbox', '--disable-dev-shm-usage', '--use-angle=swiftshader',
@@ -79,14 +80,14 @@ try {
   await evaluate(`document.querySelector('.loading button')?.click()`);
   await delay(800);
 
-  for (const [name, width, height] of [['m1-01-frozen.png', 1366, 768], ['m1-02-frozen-1280.png', 1280, 720], ['m1-03-frozen-1920.png', 1920, 1080]]) {
+  for (const [name, width, height] of [[`${screenshotPrefix}-01-frozen.png`, 1366, 768], [`${screenshotPrefix}-02-frozen-1280.png`, 1280, 720], [`${screenshotPrefix}-03-frozen-1920.png`, 1920, 1080]]) {
     await cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
     await delay(100);
     const shot = await cdp('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false });
     await writeFile(path.join(output, name), Buffer.from(shot.data, 'base64'));
   }
   await evaluate(`document.querySelector('.overlay').hidden = false`);
-  for (const [name, width, height] of [['m1-04-ui-1280.png', 1280, 720], ['m1-05-ui-1920.png', 1920, 1080]]) {
+  for (const [name, width, height] of [[`${screenshotPrefix}-04-ui-1280.png`, 1280, 720], [`${screenshotPrefix}-05-ui-1920.png`, 1920, 1080]]) {
     await cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
     await delay(100);
     const shot = await cdp('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false });
@@ -101,12 +102,56 @@ try {
   const cameraAfterDrag = await evaluate('window.__cg.camera.position.toArray()');
   const orbitMoved = Math.hypot(...cameraAfterDrag.map((v, i) => v - cameraBeforeDrag[i])) > 0.1;
   if (!orbitMoved) throw new Error(`Explore orbit drag did not move the camera: ${JSON.stringify({ cameraBeforeDrag, cameraAfterDrag })}`);
-  await delay(30000);
+  let m2Repair = null;
+  if (process.env.CG_M2_ACTION === '0') {
+    await cdp('Emulation.setDeviceMetricsOverride', { width: 1366, height: 768, deviceScaleFactor: 1, mobile: false });
+    await evaluate(`(() => { window.__cg.__repairDone=false; window.__cg.__repairError=null; window.__cg.actions.repair(0).then(()=>window.__cg.__repairDone=true,error=>{window.__cg.__repairError=String(error);window.__cg.errors.push(String(error));}); return 'started'; })()`);
+    let waveShot = false;
+    for (let i = 0; i < 500; i++) {
+      const sample = await evaluate(`({ done: window.__cg.__repairDone, error: window.__cg.__repairError, radius: window.__cg.state.waveRadius[0] })`);
+      if (!waveShot && sample.radius > 1.5 && sample.radius < 8.5) {
+        const shot = await cdp('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false });
+        await writeFile(path.join(output, 'm2-06-windmill-wave.png'), Buffer.from(shot.data, 'base64'));
+        waveShot = true;
+      }
+      if (sample.error || sample.done) break;
+      await delay(120);
+    }
+    m2Repair = await evaluate(`({ done: window.__cg.__repairDone, error: window.__cg.__repairError, state: { repaired: window.__cg.state.repaired, busy: window.__cg.state.busy, life: window.__cg.state.life[0], radius: window.__cg.state.waveRadius[0], glow: window.__cg.state.waveGlow[0] }, actor: { position: window.__cg.tiko.root.position.toArray(), idle: window.__cg.tiko.actions.get('Idle').isRunning(), playCounts: window.__cg.tiko.playCounts }, sparks: window.__cg.effects.sparks.count(), actionStats: window.__cg.actions.stats(), gears: window.__cg.machines.windmill.userData.gearSpeeds, hubRotation: window.__cg.machines.windmill.userData.hub.rotation.z })`);
+    const expected = m2Repair.gears;
+    if (!waveShot || !m2Repair.done || m2Repair.error || !m2Repair.state.repaired[0] || m2Repair.state.busy || m2Repair.state.life < 0.98 || Math.abs(m2Repair.state.radius - 9.5) > 0.02 || Math.abs(expected[1] + expected[0] * 0.5) > 0.001 || Math.abs(expected[2] + expected[1] * 3) > 0.001 || Math.hypot(m2Repair.actor.position[0] + 5.6, m2Repair.actor.position[2] + 1.6) > 0.1 || m2Repair.actor.playCounts.Punch !== 2 || m2Repair.sparks !== 2) {
+      throw new Error(`m2 repair check failed: ${JSON.stringify({ waveShot, m2Repair })}`);
+    }
+    const shot = await cdp('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false });
+    await writeFile(path.join(output, 'm2-07-windmill-restored.png'), Buffer.from(shot.data, 'base64'));
+  }
+  let m2Sequence = null;
+  if (process.env.CG_M2_ACTION === 'sequence') {
+    await cdp('Page.navigate', { url: `${new URL(baseUrl).origin}/?mode=interact&autostart=1&ui=0` });
+    let freshReady = false;
+    for (let i = 0; i < 100; i++) { freshReady = await evaluate('Boolean(window.__cg?.ready)'); if (freshReady) break; await delay(100); }
+    if (!freshReady) throw new Error('Fresh Interact-mode page did not become ready.');
+    await evaluate(`(() => { window.__cg.__sequenceDone=false; window.__cg.__sequenceOrder=[]; window.__cg.__sequenceError=null; (async()=>{for(const id of [2,0,1]){const ok=await window.__cg.actions.repair(id);if(!ok)throw new Error('repair '+id+' returned false');window.__cg.__sequenceOrder.push(id);}window.__cg.__sequenceDone=true;})().catch(e=>{window.__cg.__sequenceError=String(e);window.__cg.errors.push(String(e));}); return 'started'; })()`);
+    let complete = false;
+    for (let i = 0; i < 1500; i++) {
+      const result = await evaluate(`({ done: window.__cg.__sequenceDone, error: window.__cg.__sequenceError })`);
+      if (result.error) throw new Error(`Repair sequence failed: ${result.error}`);
+      if (result.done) { complete = true; break; }
+      await delay(100);
+    }
+    m2Sequence = await evaluate(`({ done: window.__cg.__sequenceDone, order: window.__cg.__sequenceOrder, error: window.__cg.__sequenceError, state: { repaired: window.__cg.state.repaired, busy: window.__cg.state.busy, finaleDone: window.__cg.state.finaleDone, finaleRadius: window.__cg.state.waveRadius[3] }, stats: window.__cg.actions.stats(), skyRestore: window.__cg.sky.restoreValue() })`);
+    const shot = await cdp('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false });
+    await writeFile(path.join(output, 'm2-08-finale.png'), Buffer.from(shot.data, 'base64'));
+    if (!complete || !m2Sequence.done || JSON.stringify(m2Sequence.order) !== '[2,0,1]' || JSON.stringify(m2Sequence.state.repaired) !== '[true,true,true]' || m2Sequence.state.busy || !m2Sequence.state.finaleDone || Math.abs(m2Sequence.state.finaleRadius - 40) > 0.02 || m2Sequence.stats.finaleStarts !== 1 || JSON.stringify(m2Sequence.stats.repairs) !== '[1,1,1]' || Math.abs(m2Sequence.skyRestore - 1) > 0.001) {
+      throw new Error(`A-06 sequence check failed: ${JSON.stringify(m2Sequence)}`);
+    }
+  }
+  if (process.env.CG_M2_ACTION !== 'sequence') await delay(30000);
   await cdp('Emulation.setDeviceMetricsOverride', { width: 1366, height: 768, deviceScaleFactor: 1, mobile: false });
   await delay(2200);
   const stateErrors = await evaluate('window.__cg.errors');
   const info = await evaluate('window.__cg.info()');
-  const actor = await evaluate(`({ height: window.__cg.tiko?.root.userData.modelHeight, idleRunning: window.__cg.tiko?.actions.get('Idle')?.isRunning(), mixerTime: window.__cg.tiko?.mixer.time, castsShadow: (() => { let count=0; window.__cg.tiko?.root.traverse(o=>{if(o.isMesh&&o.castShadow)count++}); return count; })() })`);
+  const actor = await evaluate(`({ height: window.__cg.tiko?.root.userData.modelHeight, idleRunning: window.__cg.tiko?.actions.get('Idle')?.isRunning(), danceRunning: window.__cg.tiko?.actions.get('Dance')?.isRunning(), mixerTime: window.__cg.tiko?.mixer.time, castsShadow: (() => { let count=0; window.__cg.tiko?.root.traverse(o=>{if(o.isMesh&&o.castShadow)count++}); return count; })() })`);
   const webgl = await evaluate(`(() => { const c=document.createElement('canvas'); const g=c.getContext('webgl2')||c.getContext('webgl'); return g ? g.getParameter(g.VERSION) : 'unavailable'; })()`);
   const origin = new URL(baseUrl).origin;
   const parameterUrl = `${origin}/?mode=interact&repaired=101&autostart=1&ui=0&cam=12,10,12`;
@@ -121,8 +166,8 @@ try {
   if (!parameterReady || parameterState.mode !== 'interact' || JSON.stringify(parameterState.repaired) !== '[true,false,true]' || expectedCamera !== '[12,10,12]' || !parameterState.autostart || !parameterState.uiHidden) {
     throw new Error(`URL parameter check failed: ${JSON.stringify({ parameterReady, parameterState })}`);
   }
-  if (Math.abs(actor.height - 1.6) > 0.02 || !actor.idleRunning || actor.mixerTime < 5 || actor.castsShadow < 1) throw new Error(`Tiko m1 check failed: ${JSON.stringify(actor)}`);
-  console.log(JSON.stringify({ ready, info, actor, orbitMoved, webgl, networkRequests: requests.filter((url) => /^https?:/.test(url)), urlParameters: parameterState, screenshots: ['m1-01-frozen.png', 'm1-02-frozen-1280.png', 'm1-03-frozen-1920.png', 'm1-04-ui-1280.png', 'm1-05-ui-1920.png'] }, null, 2));
+  if (Math.abs(actor.height - 1.6) > 0.02 || (!m2Sequence && !actor.idleRunning) || (m2Sequence && !actor.danceRunning) || actor.mixerTime < 5 || actor.castsShadow < 1) throw new Error(`Tiko animation check failed: ${JSON.stringify(actor)}`);
+  console.log(JSON.stringify({ ready, info, actor, orbitMoved, m2Repair, m2Sequence, webgl, networkRequests: requests.filter((url) => /^https?:/.test(url)), urlParameters: parameterState, screenshots: [`${screenshotPrefix}-01-frozen.png`, `${screenshotPrefix}-02-frozen-1280.png`, `${screenshotPrefix}-03-frozen-1920.png`, `${screenshotPrefix}-04-ui-1280.png`, `${screenshotPrefix}-05-ui-1920.png`, ...(m2Repair ? ['m2-06-windmill-wave.png', 'm2-07-windmill-restored.png'] : []), ...(m2Sequence ? ['m2-08-finale.png'] : [])] }, null, 2));
 } catch (error) {
   console.error(error);
   process.exitCode = 1;

@@ -15,11 +15,11 @@ export function tween(target, key, to, seconds, ease = 'linear') {
     elapsed += dt;
     const t = Math.min(1, elapsed / Math.max(seconds, 0.001));
     target[key] = from + (to - from) * (easing[ease] ?? easing.linear)(t);
-    if (t === 1) { activeTweens.delete(item); resolve(); }
-  } };
+    if (t === 1) { activeTweens.delete(item); resolve(true); }
+  }, cancel() { activeTweens.delete(item); resolve(false); } };
   activeTweens.add(item);
   return done;
 }
 
 export function updateTweens(dt) { for (const item of [...activeTweens]) item.update(dt); }
-export function cancelTweens() { activeTweens.clear(); }
+export function cancelTweens() { for (const item of [...activeTweens]) item.cancel(); }

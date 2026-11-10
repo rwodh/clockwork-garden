@@ -1,7 +1,10 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { TIKO_HEIGHT, START } from '../config.js';
+import { MACHINE_POSITIONS, START, TIKO_HEIGHT } from '../config.js';
 import { makeGardenMaterial } from '../gfx/gardenMaterial.js';
+
+const WALK_SPEED = 2.2;
+const crossfade = 0.3;
 
 export async function createTiko(scene) {
   const gltf = await new GLTFLoader().loadAsync(`${import.meta.env.BASE_URL}models/RobotExpressive.glb`);
@@ -13,7 +16,8 @@ export async function createTiko(scene) {
   root.position.y -= scaled.min.y;
   root.traverse((object) => {
     if (!object.isMesh) return;
-    object.castShadow = true; object.receiveShadow = true;
+    object.castShadow = true;
+    object.receiveShadow = true;
     const materials = Array.isArray(object.material) ? object.material : [object.material];
     const converted = materials.map((material) => makeGardenMaterial(material.color ?? 0xffffff, { exempt: true }));
     object.material = Array.isArray(object.material) ? converted : converted[0];
@@ -21,13 +25,137 @@ export async function createTiko(scene) {
   root.position.set(...START);
   root.userData.modelHeight = new THREE.Box3().setFromObject(root).getSize(new THREE.Vector3()).y;
   scene.add(root);
+
   const mixer = new THREE.AnimationMixer(root);
   const actions = new Map(gltf.animations.map((clip) => [clip.name, mixer.clipAction(clip)]));
-  const play = (name) => {
-    for (const action of actions.values()) action.fadeOut(0.25);
+  const playCounts = {};
+  const pendingOneShots = new Set();
+  let movingTo = null;
+  let walkResolve = null;
+  let faceTarget = null;
+  let faceResolve = null;
+  let currentAction = null;
+
+  function setAction(name, { once = false } = {}) {
     const action = actions.get(name);
-    if (action) { action.reset().fadeIn(0.25).play(); }
-  };
+    if (!action) return null;
+    playCounts[name] = (playCounts[name] ?? 0) + 1;
+    for (const other of actions.values()) if (other !== action) other.fadeOut(crossfade);
+    action.reset();
+    action.enabled = true;
+    action.setEffectiveTimeScale(1);
+    action.setEffectiveWeight(1);
+    action.clampWhenFinished = once;
+    action.setLoop(once ? THREE.LoopOnce : THREE.LoopRepeat, once ? 1 : Infinity);
+    action.fadeIn(crossfade).play();
+    currentAction = name;
+    return action;
+  }
+
+  function play(name) {
+    setAction(name);
+  }
+
+  function playOnce(name) {
+    const action = setAction(name, { once: true });
+    if (!action) return Promise.resolve(false);
+    return new Promise((resolve) => {
+      const onFinished = (event) => {
+        if (event.action !== action) return;
+        mixer.removeEventListener('finished', onFinished);
+        pendingOneShots.delete(cancel);
+        play('Idle');
+        resolve(true);
+      };
+      const cancel = () => {
+        mixer.removeEventListener('finished', onFinished);
+        pendingOneShots.delete(cancel);
+        resolve(false);
+      };
+      pendingOneShots.add(cancel);
+      mixer.addEventListener('finished', onFinished);
+    });
+  }
+
+  function targetRotation(point) {
+    const direction = new THREE.Vector3(point.x - root.position.x, 0, point.z - root.position.z);
+    if (direction.lengthSq() < 1e-6) return null;
+    direction.normalize();
+    return new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), direction);
+  }
+
+  function face(point) {
+    faceTarget = targetRotation(new THREE.Vector3(...point));
+    if (!faceTarget) return Promise.resolve();
+    return new Promise((resolve) => { faceResolve = resolve; });
+  }
+
+  function distanceToSegment(point, start, end) {
+    const dx = end.x - start.x;
+    const dz = end.z - start.z;
+    const lengthSq = dx * dx + dz * dz;
+    const t = lengthSq ? THREE.MathUtils.clamp(((point.x - start.x) * dx + (point.z - start.z) * dz) / lengthSq, 0, 1) : 0;
+    return Math.hypot(point.x - (start.x + t * dx), point.z - (start.z + t * dz));
+  }
+
+  function walkTo(point) {
+    const destination = new THREE.Vector3(...point);
+    if (walkResolve) walkResolve(false);
+    const start = root.position.clone();
+    const crossesAnotherMachine = MACHINE_POSITIONS.some((machine) => {
+      const candidate = new THREE.Vector3(...machine);
+      return candidate.distanceTo(destination) > 3 && distanceToSegment(candidate, start, destination) < 2.5;
+    });
+    const route = crossesAnotherMachine ? [new THREE.Vector3(...START), destination] : [destination];
+    movingTo = route.shift();
+    const rest = route;
+    play('Walking');
+    return new Promise((resolve) => { walkResolve = (completed) => { walkResolve = null; resolve(completed); }; walkTo.rest = rest; });
+  }
+
+  function reset() {
+    for (const cancel of [...pendingOneShots]) cancel();
+    if (walkResolve) walkResolve(false);
+    if (faceResolve) { faceResolve(); faceResolve = null; }
+    movingTo = null;
+    walkTo.rest = [];
+    mixer.stopAllAction();
+    root.position.set(...START);
+    root.quaternion.identity();
+    play('Idle');
+  }
+
+  function update(dt) {
+    if (movingTo) {
+      const delta = new THREE.Vector3(movingTo.x - root.position.x, 0, movingTo.z - root.position.z);
+      const distance = delta.length();
+      if (distance <= WALK_SPEED * dt + 0.025) {
+        root.position.x = movingTo.x;
+        root.position.z = movingTo.z;
+        movingTo = walkTo.rest?.shift() ?? null;
+        if (!movingTo) {
+          walkResolve?.(true);
+          play('Idle');
+        }
+      } else {
+        delta.normalize();
+        const heading = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), delta);
+        root.quaternion.slerp(heading, Math.min(1, dt * 8));
+        root.position.addScaledVector(delta, WALK_SPEED * dt);
+      }
+    }
+    if (faceTarget) {
+      root.quaternion.slerp(faceTarget, Math.min(1, dt * 8));
+      if (root.quaternion.angleTo(faceTarget) < 0.02) {
+        root.quaternion.copy(faceTarget);
+        faceTarget = null;
+        faceResolve?.();
+        faceResolve = null;
+      }
+    }
+    mixer.update(dt);
+  }
+
   play('Idle');
-  return { root, mixer, actions, play, update: (dt) => mixer.update(dt) };
+  return { root, mixer, actions, playCounts, currentAction: () => currentAction, play, playOnce, walkTo, face, reset, update };
 }
