@@ -1,6 +1,6 @@
 # Requirement status — SPEC 1.0
 
-Snapshot: milestone m1 work based on `971c05e`; code is locally implemented and m1 acceptance checks have been run in headless Chrome 157 with SwiftShader/WebGL 2. No code commit/tag has been created yet.
+Snapshot: milestone m1 source commit `6cfabeb`; m1 acceptance checks have been run in headless Chrome 157 with SwiftShader/WebGL 2. The final report update is being committed separately.
 
 | ID | Status | Evidence | Notes |
 |---|---|---|---|

@@ -1,4 +1,4 @@
-SPEC version: 1.0   Commit: 971c05e (implementation base)   Date/time: 2026-11-10   Agent: Codex
+SPEC version: 1.0   Commit: 6cfabeb   Date/time: 2026-11-10   Agent: Codex
 
 # The Clockwork Garden — Codex report
 
@@ -8,9 +8,9 @@ Node v24.22.0 and npm 11.19.1 are installed. npm could not resolve the public re
 
 ## Implementation status
 
-This was situation B: the checkout contained the seed commit only. The implementation now reaches milestone m1: Vite app bootstrap; frozen miniature island and rock underside; sky dome and procedural clouds; paths, pond, 5,000 instanced grass blades, trees; static windmill, fountain and greenhouse; Tiko GLB loading, scale, shadow and Idle animation; bounded Explore OrbitControls; a first loading/mode/counter UI; debug hooks; URL parameters; and headless CDP smoke screenshots.
+This was situation B: the checkout contained the seed commit only. The implementation now reaches milestone m1 in source commit `6cfabeb`: Vite app bootstrap; frozen miniature island and rock underside; sky dome and procedural clouds; paths, pond, 5,000 instanced grass blades, trees; static windmill, fountain and greenhouse; Tiko GLB loading, scale, shadow and Idle animation; bounded Explore OrbitControls; a first loading/mode/counter UI; debug hooks; URL parameters; and headless CDP smoke screenshots.
 
-The m1 acceptance set is complete in browser checks: A-01, A-02, A-03, A-11 and A-12. The app is not Tier 1 complete. Repair/finale, restoration shader, responsive machines, story, picking, water shader and complete UI remain unimplemented. See [STATUS.md](./STATUS.md) for every `T1-xx`, `T2-xx` and `A-xx` status.
+The m1 acceptance set is satisfied: A-01 (build) and browser checks A-02, A-03, A-11 and A-12. The app is not Tier 1 complete. Repair/finale, restoration shader, responsive machines, story, picking, water shader and complete UI remain unimplemented. See [STATUS.md](./STATUS.md) for every `T1-xx`, `T2-xx` and `A-xx` status.
 
 ## Test report — actual commands and results
 
@@ -54,7 +54,7 @@ The headless FPS is low and is not a measurement of an integrated laptop GPU. No
 
 ## Deployment and Git
 
-No deployment has been made. For the final Tier 1 hand-off, import `rwodh/clockwork-garden` into Vercel or Netlify, set build command to `npm run build`, and output directory to `dist`. Deployment should wait until m3 is verified. The source branch is `main`; `git pull --ff-only` succeeded through approved Git access and found no remote changes. Commit, m1 tag and push are the remaining hand-off operations after this report is staged.
+No deployment has been made. For the final Tier 1 hand-off, import `rwodh/clockwork-garden` into Vercel or Netlify, set build command to `npm run build`, and output directory to `dist`. Deployment should wait until m3 is verified. The source branch is `main`; `git pull --ff-only` succeeded through approved Git access and found no remote changes. Source commit `6cfabeb` is created; the m1 tag and push are the remaining Git hand-off operations after the report update is committed.
 
 ## For the final reviewer
 
