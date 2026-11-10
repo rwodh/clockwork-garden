@@ -64,9 +64,11 @@ export function createStory({ state, actions, director, getTiko, ui, sky }) {
     if (token !== runToken) return;
     if (startAt <= 3) {
       await chapter(3, token);
-      await director.playShot({ dur: 3, pos: [[6, 14, 5], [1, 5, 11], [-1, 3.5, 10]], look: [0.5, 1.6, 7.5], fov: [45, 38] });
-      await director.playShot({ dur: 3, pos: [[-1, 3.5, 10], [0, 2.6, 8.2], [1.7, 2.4, 7]], look: [0.5, 1.4, 7.5], fov: [38, 34], blend: 0.4 });
-      const greenhouseShot = director.playShot({ dur: 4, pos: [[1.7, 2.4, 7], [2, 4.8, 9], [3, 6, 12]], look: [0.5, 1.5, 7.5], fov: [34, 42] });
+      // Greenhouse footprint is x -2..3, z 5.65..9.35, walls 2.8 high. Inside it the camera stays below
+      // y 2.6 (in through the door, out through the open front) and only climbs once clear of the roof.
+      await director.playShot({ dur: 3, pos: [[6, 14, 5], [3, 6.5, 12.6], [-0.6, 2.6, 11]], look: [0.5, 1.6, 7.5], fov: [45, 38] });
+      await director.playShot({ dur: 3, pos: [[-0.6, 2.6, 11], [0.4, 2.3, 8.9], [1.7, 2.3, 7]], look: [0.5, 1.4, 7.5], fov: [38, 34], blend: 0.4 });
+      const greenhouseShot = director.playShot({ dur: 4, pos: [[1.7, 2.3, 7], [2.3, 2.35, 8.7], [2.9, 3.2, 10.6], [3, 6, 12]], look: [0.5, 1.5, 7.5], fov: [34, 42] });
       await actions.repair(2);
       await greenhouseShot;
       if (token !== runToken) return;
