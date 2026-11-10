@@ -48,16 +48,18 @@ export function createSky(scene) {
   clouds.instanceMatrix.needsUpdate = true;
   scene.add(clouds);
   const restore = { value: 0 };
+  let preview = 0;
   return {
     setRestore(value) { restore.value = value; material.uniforms.uRestore.value = value; },
     restoreValue() { return restore.value; },
+    setPreview(value) { preview = value; }, // start-screen colour-wave backdrop only; never touches story state
     restoreTo(value, seconds) {
       return tween(restore, 'value', value, seconds, 'easeOutCubic').then(() => {
         material.uniforms.uRestore.value = restore.value;
       });
     },
     update(_dt, time) {
-    material.uniforms.uRestore.value = restore.value;
+    material.uniforms.uRestore.value = Math.max(restore.value, preview);
     cloudItems.forEach((item, index) => {
       const a = item.angle + time * item.speed;
       dummy.position.set(Math.cos(a) * item.radius, item.height, Math.sin(a) * item.radius);

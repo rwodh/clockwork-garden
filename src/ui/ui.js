@@ -18,8 +18,9 @@ export function createUI({ onMode, onBegin, onPause, onRestart, onReset, onChapt
   app.append(overlay);
   const loading = document.createElement('div');
   loading.className = 'loading';
-  loading.innerHTML = '<div class="loading-card"><p class="eyebrow">A wordless little story</p><h1>The Clockwork Garden</h1><p class="loading-status">Waking the garden…</p><div class="progress"><span></span></div><button disabled>Begin</button></div>';
+  loading.innerHTML = '<div class="loading-card"><div class="loading-top"><p class="eyebrow">A wordless little story</p><h1>The Clockwork Garden</h1><p class="tagline">A small robot. A frozen world. Wake it up.</p></div><div class="loading-bottom"><p class="loading-status">Waking the garden…</p><div class="progress"><span></span></div><button disabled>Begin</button><p class="modes">Story · Explore · Interact</p></div></div>';
   app.append(loading);
+  overlay.classList.add('before-start'); // HUD stays hidden behind the start screen
   const beginButton = loading.querySelector('button');
   const creditsPanel = overlay.querySelector('.credits-panel');
   overlay.querySelector('.credits-card pre').textContent = creditsText;
@@ -31,7 +32,7 @@ export function createUI({ onMode, onBegin, onPause, onRestart, onReset, onChapt
   overlay.querySelector('.reset').addEventListener('click', onReset);
   overlay.querySelector('.credits-open').addEventListener('click', () => { creditsPanel.hidden = false; });
   overlay.querySelector('.credits-close').addEventListener('click', () => { creditsPanel.hidden = true; });
-  beginButton.addEventListener('click', () => { loading.classList.add('hidden'); onBegin(); });
+  beginButton.addEventListener('click', () => { loading.classList.add('hidden'); overlay.classList.remove('before-start'); onBegin(); });
 
   function setMode(mode) {
     overlay.querySelectorAll('[data-mode]').forEach((item) => item.classList.toggle('active', item.dataset.mode === mode));
@@ -49,7 +50,8 @@ export function createUI({ onMode, onBegin, onPause, onRestart, onReset, onChapt
 
   return {
     setCount(count) { overlay.querySelector('#count').textContent = `${count} / 3`; },
-    hide() { loading.classList.add('hidden'); },
+    hide() { loading.classList.add('hidden'); overlay.classList.remove('before-start'); },
+    isStartVisible() { return !loading.classList.contains('hidden'); },
     setMode,
     setVisible(visible) { overlay.hidden = !visible; },
     setLoadingProgress(ratio) {

@@ -16,7 +16,7 @@ import { createStory } from './story/script.js';
 import { createUI } from './ui/ui.js';
 import { installDebug } from './ui/debug.js';
 import { createSky } from './gfx/sky.js';
-import { updateGardenUniforms } from './gfx/gardenMaterial.js';
+import { updateGardenUniforms, gardenUniforms } from './gfx/gardenMaterial.js';
 import { createRepairSparks, createFountainSpray, createPetalBurst } from './gfx/particles.js';
 import { COLORS, MACHINE_POSITIONS, WORK_SPOTS } from './config.js';
 
@@ -172,6 +172,32 @@ function resize() {
 }
 addEventListener('resize', resize);
 if (params.get('autostart') === '1') ui.hide();
+// Start-screen backdrop: the garden slowly orbits while a colour wave loops (freeze -> restore -> freeze).
+// Drives shader uniforms only; game state is untouched, and it re-freezes when Begin is pressed.
+const PREVIEW_RADIUS = 17;
+const preview = { radius: 0, glow: 0 };
+function updateStartPreview(dt, time) {
+  const active = ui.isStartVisible();
+  explore.controls.autoRotate = active;
+  explore.controls.autoRotateSpeed = 0.9;
+  if (active) {
+    const t = time % 16;
+    const ease = (k) => 1 - (1 - k) ** 3;
+    if (t < 1.5) { preview.radius = 0; preview.glow = 0; }
+    else if (t < 8) { const k = (t - 1.5) / 6.5; preview.radius = PREVIEW_RADIUS * ease(k); preview.glow = 1 - k * 0.7; }
+    else if (t < 11.5) { preview.radius = PREVIEW_RADIUS; preview.glow = 0; }
+    else if (t < 15) { preview.radius = PREVIEW_RADIUS * (1 - ease((t - 11.5) / 3.5)); preview.glow = 0; }
+    else { preview.radius = 0; preview.glow = 0; }
+  } else if (preview.radius > 0) {
+    preview.radius = Math.max(0, preview.radius - dt * 30);
+    preview.glow = 0;
+  }
+  sky.setPreview(preview.radius / PREVIEW_RADIUS);
+  if (preview.radius > 0) {
+    gardenUniforms.uWaveRadius.value[3] = Math.max(state.waveRadius[3], preview.radius);
+    gardenUniforms.uWaveGlow.value[3] = Math.max(state.waveGlow[3], preview.glow);
+  }
+}
 let fpsFrames = 0;
 let fpsStarted = 0;
 let firstFrameRendered = false;
@@ -192,6 +218,7 @@ startLoop((dt, time, frameTime) => {
   director.update(dt, state.storyPlaying);
   if (state.mode !== 'story') explore.update();
   updateGardenUniforms(time, state);
+  updateStartPreview(dt, time);
   ui.setCount(state.repaired.filter(Boolean).length);
   if (fpsStarted === 0) fpsStarted = time;
   fpsFrames++;
