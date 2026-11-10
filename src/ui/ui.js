@@ -13,7 +13,7 @@ export function createUI({ onMode, onBegin, onPause, onRestart, onReset, onChapt
     <nav class="storybar" aria-label="Story controls"><button data-story="toggle">Pause</button><button data-story="restart">Restart story</button><div class="chapter-dots" aria-label="Jump to chapter"><button data-chapter="0" aria-label="Frozen Garden"></button><button data-chapter="1" aria-label="Windmill"></button><button data-chapter="2" aria-label="Fountain"></button><button data-chapter="3" aria-label="Greenhouse"></button></div></nav>
     <nav class="modebar" aria-label="View mode"><button data-mode="story">Story</button><button data-mode="explore" class="active">Explore</button><button data-mode="interact">Interact</button></nav>
     <button class="credits-open">Credits</button>
-    <div class="hover-label" aria-live="polite"></div>
+    <div class="hover-label" aria-live="polite" hidden></div>
     <section class="credits-panel" aria-label="Credits" hidden><div class="credits-card"><button class="credits-close" aria-label="Close credits">×</button><h2>Credits</h2><pre></pre></div></section>`;
   app.append(overlay);
   const loading = document.createElement('div');
@@ -37,6 +37,7 @@ export function createUI({ onMode, onBegin, onPause, onRestart, onReset, onChapt
   function setMode(mode) {
     overlay.querySelectorAll('[data-mode]').forEach((item) => item.classList.toggle('active', item.dataset.mode === mode));
     overlay.querySelector('.storybar').hidden = mode !== 'story';
+    overlay.querySelector('.hint').hidden = mode === 'story'; // Story has its own chapter cards
   }
 
   function showChapter(title, index = -1) {

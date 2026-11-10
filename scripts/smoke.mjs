@@ -53,6 +53,9 @@ try {
       stack: message.params.exceptionDetails.stackTrace?.callFrames?.slice(0, 6),
     });
     if (message.method === 'Log.entryAdded' && message.params.entry.level === 'error') browserErrors.push(message.params.entry.text);
+    // Shader compile failures arrive as console.error (THREE.WebGLProgram) and WebGL warnings; both must fail the run.
+    if (message.method === 'Runtime.consoleAPICalled' && ['error', 'warning'].includes(message.params.type)) browserErrors.push(`console.${message.params.type}: ` + message.params.args.map((arg) => arg.value ?? arg.description).join(' ').slice(0, 400));
+    if (message.method === 'Log.entryAdded' && message.params.entry.level === 'warning' && /WebGL|THREE/i.test(message.params.entry.text)) browserErrors.push(`log.warning: ` + message.params.entry.text.slice(0, 300));
     if (message.method === 'Network.requestWillBeSent') requests.push(message.params.request.url);
   });
   const cdp = (method, params = {}) => new Promise((resolve, reject) => {
