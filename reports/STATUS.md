@@ -42,7 +42,7 @@
 | A-07, A-08, A-09, A-10 | VERIFIED: Story smoke (95.58 s), handover delta about 5e-15, bounds, drag |
 | A-12 UI sizes | VERIFIED at 1366×768 and a 390×800 start screen; earlier 1280/1920 runs retained |
 | A-14 | 149 calls, 58,392 triangles (SwiftShader); fps on target not measured |
-| A-15 live URL | see `reports/CLAUDE_REPORT.md` |
+| A-15 live URL | A-02 and A-04 VERIFIED on https://clockwork-garden.pages.dev/ (headless); A-07 not run end-to-end on live (same bundle verified locally) |
 
 ---
 
