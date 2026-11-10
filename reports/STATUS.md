@@ -17,7 +17,7 @@
 | 9 | Target-laptop fps never measured (only software rendering, 5–9 fps) | OPEN: dry run on the presentation machine |
 | 10 | Firefox and other browsers untested (T1-16) | OPEN |
 | 11 | Draw calls 149 of the 150 budget (restored state) | OPEN: little headroom; merge mist sprites or tree meshes before adding features |
-| 12 | Story chapter 4 "through the glass" shot: camera ends up above the greenhouse roof for part of the move | OPEN: cosmetic; framing tweak in `src/story/script.js` |
+| 12 | Story chapter 4 "through the glass" shot: camera ends up above the greenhouse roof for part of the move | FIXED `e32abf8` (branch `feat/story-polish`), verified: v1.0 had 28 samples (every 0.1 s) over the roof footprint at y ≥ 2.8 (max 8.35); `e32abf8` 0 (max 2.53); after `0bac688` the camera never crosses the footprint. Smoke now fails on it |
 | 13 | Shadow edges on thin objects (sails, tower) are slightly jagged (2048 PCF map) | OPEN: cosmetic |
 | 14 | Camera FOV is not reset to 42° when Story hands over to Explore (director leaves the last shot's FOV) | OPEN: read from code, not measured |
 | 15 | Waterfall hangs slightly outside the underside cone and has no visible source stream | OPEN: cosmetic |
@@ -29,6 +29,32 @@
 | 21 | Space outside Story starts Story (existing behaviour) | OPEN: quirk |
 | 22 | On slow GPUs Story takes longer in wall-clock time (frame dt capped at 0.05 s) | OPEN: by design |
 | 23 | Untracked `.claude/` folder in the repo root (editor tooling) | OPEN: deliberately not committed |
+| 24 | Story walks were off-screen: the walk to each machine runs inside `repair(id)` while the camera did machine close-ups, so Tiko was fully in frame for 35 % of walking frames (m4 identical: same camera code) | FIXED `0bac688` (branch): follow shots, 100 % of walking frames in frame, smoke checks ≥ 95 % |
+| 25 | Fountain spray invisible since the water shader fix: the water disc (alpha 0.9, y 1.02, above the 0.72 rim) was drawn over the jet, whose origin was under the surface | FIXED `5c792d6` (branch): emitter raised to 0.72 and drawn after the water; water stays inside the rim |
+| 26 | Story pause did not stop repair/finale tweens (waves kept spreading while paused) | FIXED `5c792d6` (branch): scene clock stops for tweens and spray while Story is paused |
+| 27 | Smoke hand-over check read the camera and clicked Explore in two CDP calls; under load a Story frame slipped in (false 0.2 m jump) | FIXED `0bac688` (branch): read, switch and re-read in one page task, compared after two Explore frames |
+| 28 | Smoke `CG_M2_ACTION=sequence` waits 150 s of wall time; SwiftShader with other Chrome instances running exceeded it | FIXED `5c792d6` (branch): 300 s. Run smoke modes one at a time on slow machines |
+| 29 | Chapter 4 "through the glass" is now filmed from outside over Tiko's shoulder during the repair, not from inside before it (SPEC 9 order) | OPEN: deliberate, see `DECISIONS.md` |
+
+## Story polish (branch `feat/story-polish`, Claude Code, 2026-11-11, from `2709557`/v1.0)
+
+Verified with Chrome 157 headless + SwiftShader, `vite preview` of each build; screenshots in `reports/screens/story-polish/`.
+
+| Check | Result |
+|---|---|
+| Build | VERIFIED: `npm run build` exit 0 after each commit; JS gzip 190,347 → 191,463 B (gzip -9), +1.1 kB |
+| Smoke (full: `CG_M3_INTERACT=1 CG_M3_STORY=1 CG_T2_03=1 CG_T2_06=1`), `CG_M2_ACTION=0`, `CG_M2_ACTION=sequence` | VERIFIED: exit 0, no console, shader or WebGL errors, no off-origin requests |
+| Story length | VERIFIED: 95.58 s in the final smoke (95.37–95.60 s across runs) (v1.0: 95.37–95.6 s; runs differ by frame steps) |
+| Chapter start times | VERIFIED unchanged: v1.0 17.33 / 35.28 / 57.73 s, branch 17.27 / 35.23 / 57.78 s (same harness) |
+| A-09 hand-over | VERIFIED: delta 7e-15 |
+| #12 greenhouse roof | VERIFIED: chapter 4 sampled every 0.1 s, 0 samples over the footprint (smoke check) |
+| Tiko in frame while walking | VERIFIED: 100 % of walking frames (v1.0 35.2 %), mean camera distance 8.1 m; screens `walk-t40-{m4,v1.0,branch}.png` |
+| Fountain phases | VERIFIED: spray → fill → complete → done in Story, Interact clicks and `repair()` calls; `window.__cg.fountain` |
+| Fountain clicks during sequence | VERIFIED: real click during FILL ignored (repairs stay 1); duplicate `repair(1)` returns false; one wave, one finale |
+| Fountain Reset / `?repaired=` / chapter jump / pause | VERIFIED: Reset and `?repaired=101` frozen, level 0; jump to IV finished, no animation; pause freezes FILL level |
+| Water inside rim | VERIFIED: full surface y 0.68 (rim 0.72), radius 1.41 (wall 1.45) |
+| A-14 restored state | 149 draw calls, 58,392 triangles (unchanged; no new meshes) |
+| Not verified | Hardware GPU fps, Firefox, presentation laptop; visual taste of the new shots beyond the screenshots |
 
 ## Final-review results
 
