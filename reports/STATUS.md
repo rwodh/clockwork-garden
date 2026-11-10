@@ -1,5 +1,54 @@
 # Requirement status — SPEC 1.0
 
+**Final review (Claude Code, 2026-11-11, branch `feat/final-polish`, tag `v1.0`).** Independently re-verified with Chrome 157 headless + SwiftShader on Windows 11. `npm run build` exits 0; the hardened smoke (A-04, sequence, Interact, Story 95.6 s, quality fallback, URL params) passes with no console, shader or WebGL errors. **Correction to the table further down:** T1-14 and T2-07 claimed the water shaders compiled; they did not (GLSL reserved word `active`), so the pond and fountain water never rendered until fix `1fc4cb6`. The smoke harness was blind to `console.error` and now fails on it. Fresh screenshots: `reports/screens/final-*.png`. Details: `reports/CLAUDE_REPORT.md`.
+
+## Known issues (every issue found, fixed or not)
+
+| # | Issue | Status |
+|---|---|---|
+| 1 | Water (pond, fountain) shader failed to compile (`active` is reserved), so water was invisible | FIXED `1fc4cb6` |
+| 2 | Sky, water and waterfall `ShaderMaterial`s lacked sRGB output conversion: neon orange sky, neon cyan fall | FIXED `1fc4cb6`, `9d6506f` |
+| 3 | Restored world looked flat: machines, ground and trees were authored as grey colours; lights over-exposed | FIXED `872c2fa` |
+| 4 | Waterfall was a flat zigzag sheet inside the island rim | FIXED `9d6506f` (curtain, foam, mist) |
+| 5 | Start screen flat blue-grey, no garden visible | FIXED `2c2e108` |
+| 6 | Empty dark pill at screen centre in every frame (hover label never hidden) | FIXED `02d4501` |
+| 7 | Stale "Explore · Take a moment…" hint shown during Story | FIXED `02d4501` |
+| 8 | Smoke harness ignored console.error and WebGL warnings (this hid #1) | FIXED `02d4501` |
+| 9 | Target-laptop fps never measured (only software rendering, 5–9 fps) | OPEN: dry run on the presentation machine |
+| 10 | Firefox and other browsers untested (T1-16) | OPEN |
+| 11 | Draw calls 149 of the 150 budget (restored state) | OPEN: little headroom; merge mist sprites or tree meshes before adding features |
+| 12 | Story chapter 4 "through the glass" shot: camera ends up above the greenhouse roof for part of the move | OPEN: cosmetic; framing tweak in `src/story/script.js` |
+| 13 | Shadow edges on thin objects (sails, tower) are slightly jagged (2048 PCF map) | OPEN: cosmetic |
+| 14 | Camera FOV is not reset to 42° when Story hands over to Explore (director leaves the last shot's FOV) | OPEN: read from code, not measured |
+| 15 | Waterfall hangs slightly outside the underside cone and has no visible source stream | OPEN: cosmetic |
+| 16 | Start-screen preview animates colour only; windmill and waterfall stay still behind the title | OPEN: by design |
+| 17 | Island top/underside are plain geometry (SPEC 7.2 asked for noise displacement); no water foam ring (7.3); no per-blade grass colour variation (7.7); no instanced flower field | OPEN: spec deviations, see `DECISIONS.md` |
+| 18 | Tiko walk speed is constant while the Walking clip plays; foot sliding not measured | OPEN: unverified |
+| 19 | Vite warns the JS chunk is over 500 kB (744.5 kB, 193 kB gzip) | OPEN: under the SPEC cap of 1.2 MB |
+| 20 | `scripts/smoke.mjs` assumes the Windows Chrome path unless `CHROME_PATH` is set | OPEN |
+| 21 | Space outside Story starts Story (existing behaviour) | OPEN: quirk |
+| 22 | On slow GPUs Story takes longer in wall-clock time (frame dt capped at 0.05 s) | OPEN: by design |
+| 23 | Untracked `.claude/` folder in the repo root (editor tooling) | OPEN: deliberately not committed |
+
+## Final-review results
+
+| Check | Result |
+|---|---|
+| A-01 build | VERIFIED (build exit 0) |
+| A-02, A-13 errors, off-origin | VERIFIED: 0 errors, 0 off-origin requests, now including console and shader errors |
+| A-03, A-11 frozen look, shadows | VERIFIED: `final-01-frozen.png` |
+| A-04, A-05 repair(0), gears | VERIFIED: smoke `CG_M2_ACTION=0` and `final-05-windmill-wave.png` |
+| A-06 click order and finale | VERIFIED: smoke sequence and Interact |
+| A-07, A-08, A-09, A-10 | VERIFIED: Story smoke (95.58 s), handover delta about 5e-15, bounds, drag |
+| A-12 UI sizes | VERIFIED at 1366×768 and a 390×800 start screen; earlier 1280/1920 runs retained |
+| A-14 | 149 calls, 58,392 triangles (SwiftShader); fps on target not measured |
+| A-15 live URL | see `reports/CLAUDE_REPORT.md` |
+
+---
+
+## Previous status (Codex, 2026-11-10)
+
+
 Snapshot: Tier 2 implementation commit `159b49f` on `main`; verification run 2026-11-10 with Chrome 157, SwiftShader and WebGL 2. Build target is Vite `dist/` with relative base `./`. `m3` is not tagged because T1-16's Firefox/laptop check remains outstanding. Cloudflare deployment is user-managed and deployment acceptance A-15 is `CUT` by user instruction.
 
 | ID | Status | Evidence | Notes |
