@@ -15,7 +15,10 @@ export function createSky(scene) {
       uRestore: { value: 0 },
     },
     vertexShader: `varying vec3 vDirection; void main(){ vDirection=normalize(position); gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
-    fragmentShader: `uniform vec3 uTopFrozen; uniform vec3 uBottomFrozen; uniform vec3 uTopWarm; uniform vec3 uBottomWarm; uniform float uRestore; varying vec3 vDirection; void main(){ float h=smoothstep(-0.42,0.68,vDirection.y); vec3 cold=mix(uBottomFrozen,uTopFrozen,h); vec3 warm=mix(uBottomWarm,uTopWarm,h); gl_FragColor=vec4(mix(cold,warm,uRestore),1.0); }`,
+    fragmentShader: `uniform vec3 uTopFrozen; uniform vec3 uBottomFrozen; uniform vec3 uTopWarm; uniform vec3 uBottomWarm; uniform float uRestore; varying vec3 vDirection; void main(){
+ float h=smoothstep(-0.42,0.68,vDirection.y); vec3 cold=mix(uBottomFrozen,uTopFrozen,h); vec3 warm=mix(uBottomWarm,uTopWarm,h); gl_FragColor=vec4(mix(cold,warm,uRestore),1.0);
+#include <colorspace_fragment>
+}`,
   });
   const dome = new THREE.Mesh(geometry, material);
   dome.frustumCulled = false;

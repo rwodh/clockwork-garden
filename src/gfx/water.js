@@ -42,14 +42,15 @@ export function makeWaterMaterial(initialLife = 0) {
           restored = max(restored, 1.0 - smoothstep(uWaveRadius[i] - 1.5, uWaveRadius[i], d));
           rim = max(rim, uWaveGlow[i] * (1.0 - smoothstep(0.0, 0.55, abs(d - uWaveRadius[i]))));
         }
-        float active = max(restored, uLife);
+        float aliveAmt = max(restored, uLife);
         float ripple = sin(vWorldPosition.x * 2.8 + uTime * 1.3) * cos(vWorldPosition.z * 3.1 - uTime * 1.1);
-        float highlight = pow(max(0.0, sin((vUv.x + vUv.y) * 18.0 + ripple * 2.0 + uTime * 1.6)), 12.0) * active;
+        float highlight = pow(max(0.0, sin((vUv.x + vUv.y) * 18.0 + ripple * 2.0 + uTime * 1.6)), 12.0) * aliveAmt;
         float fresnel = 1.0 - abs(dot(normalize(vWorldNormal), normalize(cameraPosition - vWorldPosition)));
         vec3 ice = vec3(0.61, 0.68, 0.70) + ripple * 0.012;
         vec3 water = vec3(0.19, 0.48, 0.58) + ripple * 0.055;
-        vec3 color = mix(ice, water, active) + highlight * vec3(0.42, 0.7, 0.74) + fresnel * active * vec3(0.08, 0.16, 0.18) + uRimColor * rim;
-        gl_FragColor = vec4(color, mix(0.76, 0.9, active));
+        vec3 color = mix(ice, water, aliveAmt) + highlight * vec3(0.42, 0.7, 0.74) + fresnel * aliveAmt * vec3(0.08, 0.16, 0.18) + uRimColor * rim;
+        gl_FragColor = vec4(color, mix(0.76, 0.9, aliveAmt));
+        #include <colorspace_fragment>
       }
     `,
   });
