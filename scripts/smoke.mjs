@@ -268,9 +268,11 @@ try {
     if (openingSad < 0.25) throw new Error(`Story opening did not show Tiko as Sad: ${openingSad}`);
     const establishingShot = await cdp('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false });
     await writeFile(path.join(output, 'm3-story-establishing.png'), Buffer.from(establishingShot.data, 'base64'));
-    const cameraBeforeHandover = await evaluate('window.__cg.camera.position.toArray()');
-    await evaluate(`document.querySelector('[data-mode="explore"]').click()`);
-    const cameraAfterHandover = await evaluate('window.__cg.camera.position.toArray()');
+    // Read, switch and re-read in one page task (no Story frame can slip in between), then compare after two
+    // Explore frames so the first OrbitControls updates are included.
+    const handover = await evaluate(`new Promise((resolve) => { const before = window.__cg.camera.position.toArray(); document.querySelector('[data-mode="explore"]').click(); requestAnimationFrame(() => requestAnimationFrame(() => resolve({ before, after: window.__cg.camera.position.toArray() }))); })`);
+    const cameraBeforeHandover = handover.before;
+    const cameraAfterHandover = handover.after;
     const handoverDelta = Math.hypot(...cameraAfterHandover.map((v, i) => v - cameraBeforeHandover[i]));
     if (handoverDelta > 0.08 || (await evaluate('window.__cg.state.mode')) !== 'explore') throw new Error(`Story hand-over jumped: ${handoverDelta}`);
     await evaluate(`(() => { const controls=window.__cg.controls; controls.target.set(50,12,0); window.__cg.camera.position.set(65,20,0); controls.update(); })()`);
@@ -306,7 +308,7 @@ try {
     await evaluate(`document.querySelector('[data-story="toggle"]').click()`);
     await evaluate(`document.querySelector('[data-story="restart"]').click()`);
     // Record story time, chapter and camera position every frame (preallocated buffer) for the full run.
-    await evaluate(`(() => { const max = 40000, rec = window.__cg.__camRec = { n: 0, data: new Float32Array(max * 5), chapterStart: {} }; const cam = window.__cg.camera, st = window.__cg.state, story = window.__cg.story; const tick = () => { if (st.mode !== 'story') return; if (!(st.chapter in rec.chapterStart)) rec.chapterStart[st.chapter] = story.elapsed; if (rec.n < max) { const i = rec.n++ * 5; rec.data[i] = story.elapsed; rec.data[i + 1] = st.chapter; rec.data[i + 2] = cam.position.x; rec.data[i + 3] = cam.position.y; rec.data[i + 4] = cam.position.z; } requestAnimationFrame(tick); }; requestAnimationFrame(tick); })()`);
+    await evaluate(`(() => { const max = 40000, rec = window.__cg.__camRec = { n: 0, data: new Float32Array(max * 5), chapterStart: {}, walking: 0, walkingInFrame: 0 }; const cam = window.__cg.camera, st = window.__cg.state, story = window.__cg.story, tiko = window.__cg.tiko; const head = cam.position.clone(), feet = cam.position.clone(); const tick = () => { if (st.mode !== 'story') { rec.end = story.elapsed; return; } if (!(st.chapter in rec.chapterStart)) rec.chapterStart[st.chapter] = story.elapsed; if (rec.n < max) { const i = rec.n++ * 5; rec.data[i] = story.elapsed; rec.data[i + 1] = st.chapter; rec.data[i + 2] = cam.position.x; rec.data[i + 3] = cam.position.y; rec.data[i + 4] = cam.position.z; } if (tiko.currentAction() === 'Walking') { const r = tiko.root.position; head.set(r.x, r.y + 1.6, r.z).project(cam); feet.set(r.x, r.y, r.z).project(cam); rec.walking++; if (Math.abs(head.x) <= 1 && Math.abs(head.y) <= 1 && Math.abs(feet.x) <= 1 && Math.abs(feet.y) <= 1) rec.walkingInFrame++; } requestAnimationFrame(tick); }; requestAnimationFrame(tick); })()`);
     const restartState = await evaluate('({ elapsed:window.__cg.story.elapsed, playing:window.__cg.state.storyPlaying, chapter:window.__cg.state.chapter, repaired:window.__cg.state.repaired, radius:window.__cg.state.waveRadius, life:window.__cg.state.life })');
     if (!restartState.playing || restartState.chapter !== 1 || JSON.stringify(restartState.repaired) !== '[false,false,false]' || restartState.radius.some(Boolean) || restartState.life.some(Boolean)) throw new Error(`Restart did not reset the frozen story: ${JSON.stringify(restartState)}`);
     let storyComplete = false;
@@ -322,10 +324,12 @@ try {
     const shot = await cdp('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false });
     await writeFile(path.join(output, 'm3-story-ending.png'), Buffer.from(shot.data, 'base64'));
     if (!storyComplete || storyStatus.elapsed < 90 || storyStatus.elapsed > 130 || JSON.stringify(storyStatus.repaired) !== '[true,true,true]' || !storyStatus.finale || storyStatus.errors.length || !closingCardSeen) throw new Error(`A-07 story check failed: ${JSON.stringify({ storyStatus, closingCardSeen })}`);
-    // STATUS #12: across the chapter 4 greenhouse move (first 10 s of chapter 4), sampled every 0.1 s, the camera
+    // STATUS #12: across all of chapter 4 (greenhouse beat and finale), sampled every 0.1 s, the camera
     // must stay below the roof line (y < 2.8) whenever it is over the greenhouse footprint (x -2.1..3.1, z 5.55..9.45).
-    const greenhouseCamera = await evaluate(`(() => { const rec = window.__cg.__camRec, d = rec.data, start = rec.chapterStart[4]; const samples = []; let j = 0; for (let t = start; t <= start + 10 + 1e-6; t += 0.1) { while (j + 1 < rec.n && d[(j + 1) * 5] <= t) j++; const i = j * 5; const p = [d[i + 2], d[i + 3], d[i + 4]]; const inside = p[0] > -2.1 && p[0] < 3.1 && p[2] > 5.55 && p[2] < 9.45; samples.push({ t: +(t - start).toFixed(1), p: p.map((v) => +v.toFixed(2)), inside, ok: !inside || p[1] < 2.8 }); } const inside = samples.filter((s) => s.inside); return { chapterStart: rec.chapterStart, frames: rec.n, samples: samples.length, insideSamples: inside.length, maxInsideY: inside.length ? Math.max(...inside.map((s) => s.p[1])) : null, bad: samples.filter((s) => !s.ok) }; })()`);
+    const greenhouseCamera = await evaluate(`(() => { const rec = window.__cg.__camRec, d = rec.data, start = rec.chapterStart[4]; const samples = []; let j = 0; for (let t = start; t <= rec.end + 1e-6; t += 0.1) { while (j + 1 < rec.n && d[(j + 1) * 5] <= t) j++; const i = j * 5; const p = [d[i + 2], d[i + 3], d[i + 4]]; const inside = p[0] > -2.1 && p[0] < 3.1 && p[2] > 5.55 && p[2] < 9.45; samples.push({ t: +(t - start).toFixed(1), p: p.map((v) => +v.toFixed(2)), inside, ok: !inside || p[1] < 2.8 }); } const inside = samples.filter((s) => s.inside); return { chapterStart: rec.chapterStart, frames: rec.n, samples: samples.length, insideSamples: inside.length, maxInsideY: inside.length ? Math.max(...inside.map((s) => s.p[1])) : null, bad: samples.filter((s) => !s.ok), walkingFrames: rec.walking, walkingInFramePct: rec.walking ? +(100 * rec.walkingInFrame / rec.walking).toFixed(1) : 0 }; })()`);
     if (greenhouseCamera.samples < 100 || greenhouseCamera.bad.length) throw new Error(`Chapter 4 camera went above the greenhouse roof: ${JSON.stringify(greenhouseCamera)}`);
+    // Story framing: Tiko must be fully in frame (head and feet on screen) while he walks.
+    if (greenhouseCamera.walkingFrames < 50 || greenhouseCamera.walkingInFramePct < 95) throw new Error(`Tiko left the frame while walking in Story: ${JSON.stringify({ walkingFrames: greenhouseCamera.walkingFrames, walkingInFramePct: greenhouseCamera.walkingInFramePct })}`);
     m3Story = { handoverDelta, bounds, chapterJump, chapterReset, pauseBefore, pauseAfter, restartState, firstChapterCard, openingSad, closingCardSeen, greenhouseCamera, result: storyStatus };
   }
   if (process.env.CG_M2_ACTION !== 'sequence' && !m3Interact && !m3Story) await delay(30000);
