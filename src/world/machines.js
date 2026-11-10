@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { MACHINE_POSITIONS } from '../config.js';
 import { makeGardenMaterial } from '../gfx/gardenMaterial.js';
 import { makeWaterMaterial } from '../gfx/water.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const mat = (color, options) => makeGardenMaterial(color, options);
 function mesh(geometry, material, parent, position = [0, 0, 0]) {
@@ -32,6 +33,37 @@ function gearShape(radius, teeth) {
   return new THREE.ExtrudeGeometry(shape, { depth: 0.14, bevelEnabled: false, curveSegments: 1 });
 }
 
+function mergeStaticMeshes(root, movingParts = []) {
+  root.updateMatrixWorld(true);
+  const inverseRoot = root.matrixWorld.clone().invert();
+  const batches = new Map();
+  const moving = new Set(movingParts);
+  function collect(parent, blocked = false) {
+    for (const child of [...parent.children]) {
+      const isMoving = blocked || moving.has(child);
+      if (isMoving) continue;
+      if (child.isMesh && !child.isInstancedMesh && !Array.isArray(child.material)) {
+        const geometry = child.geometry.clone();
+        geometry.applyMatrix4(inverseRoot.clone().multiply(child.matrixWorld));
+        const key = child.material.uuid;
+        if (!batches.has(key)) batches.set(key, { material: child.material, geometries: [] });
+        batches.get(key).geometries.push(geometry);
+        child.parent.remove(child);
+      } else collect(child, isMoving);
+    }
+  }
+  collect(root);
+  for (const { material, geometries } of batches.values()) {
+    const geometry = mergeGeometries(geometries, false);
+    for (const source of geometries) source.dispose();
+    const combined = new THREE.Mesh(geometry, material);
+    combined.castShadow = true;
+    combined.receiveShadow = true;
+    combined.name = `${root.name}-merged-static`;
+    root.add(combined);
+  }
+}
+
 export function createMachines(scene) {
   const roots = [];
   const gray = 0x788286;
@@ -39,6 +71,7 @@ export function createMachines(scene) {
   const wood = 0x777c79;
 
   const windmill = new THREE.Group();
+  windmill.name = 'Windmill';
   windmill.position.set(...MACHINE_POSITIONS[0]);
   scene.add(windmill);
   roots.push(windmill);
@@ -70,6 +103,7 @@ export function createMachines(scene) {
   windmill.userData.gearSpeeds = [0, 0, 0];
 
   const fountain = new THREE.Group();
+  fountain.name = 'Fountain';
   fountain.position.set(...MACHINE_POSITIONS[1]);
   scene.add(fountain);
   roots.push(fountain);
@@ -78,8 +112,18 @@ export function createMachines(scene) {
   const fountainWater = mesh(new THREE.CircleGeometry(1.15, 48), makeWaterMaterial(), fountain, [0, 0.52, 0]);
   fountainWater.rotation.x = -Math.PI / 2;
   fountain.userData.water = fountainWater;
+  const sprayCount = 24;
+  const sprayPositions = new Float32Array(sprayCount * 3);
+  const spraySeeds = Array.from({ length: sprayCount }, (_, i) => (i * 0.61803398875) % 1);
+  const sprayGeometry = new THREE.BufferGeometry();
+  sprayGeometry.setAttribute('position', new THREE.BufferAttribute(sprayPositions, 3));
+  const spray = new THREE.Points(sprayGeometry, new THREE.PointsMaterial({ color: 0xb8e4e2, size: 0.12, transparent: true, opacity: 0.82, depthWrite: false }));
+  spray.frustumCulled = false;
+  spray.visible = false;
+  fountain.add(spray);
 
   const greenhouse = new THREE.Group();
+  greenhouse.name = 'Greenhouse';
   greenhouse.position.set(...MACHINE_POSITIONS[2]);
   scene.add(greenhouse);
   roots.push(greenhouse);
@@ -123,7 +167,7 @@ export function createMachines(scene) {
   greenhouse.userData.lamp = lamp;
   greenhouse.userData.flowers = planters;
 
-  function update(dt, life) {
+  function update(dt, time, life) {
     const omegaA = life[0] * 2.2;
     const omegaB = -omegaA * 12 / 24;
     const omegaC = -omegaB * 24 / 8;
@@ -141,7 +185,20 @@ export function createMachines(scene) {
     vent.rotation.x = -0.42 * life[2];
     lamp.intensity = 2.4 * life[2];
     for (let i = 0; i < planters.length; i++) planters[i].scale.setScalar(0.3 + 0.7 * life[2]);
+    spray.visible = life[1] > 0.05;
+    for (let i = 0; i < sprayCount; i++) {
+      const seed = spraySeeds[i];
+      const phase = (time * 0.72 + seed) % 1;
+      const angle = seed * Math.PI * 2;
+      sprayPositions[i * 3] = Math.cos(angle) * (0.05 + phase * 0.22);
+      sprayPositions[i * 3 + 1] = 0.55 + phase * 1.5 * life[1];
+      sprayPositions[i * 3 + 2] = Math.sin(angle) * (0.05 + phase * 0.22);
+    }
+    sprayGeometry.attributes.position.needsUpdate = true;
   }
+
+  mergeStaticMeshes(windmill, [hub, ...gears]);
+  mergeStaticMeshes(greenhouse, [door, vent, ...planters]);
 
   return { roots, windmill, fountain, greenhouse, update };
 }

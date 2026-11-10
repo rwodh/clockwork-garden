@@ -8,7 +8,7 @@ const baseUrl = process.env.CG_URL ?? 'http://127.0.0.1:4173/?ui=0';
 const chrome = process.env.CHROME_PATH ?? 'C:/Program Files/Google/Chrome/Application/chrome.exe';
 const profile = await import('node:fs/promises').then(({ mkdtemp }) => mkdtemp(path.join(os.tmpdir(), 'cg-smoke-')));
 const output = path.resolve('reports/screens');
-const screenshotPrefix = process.env.CG_M2_ACTION ? 'm2' : 'm1';
+const screenshotPrefix = process.env.CG_M3_INTERACT || process.env.CG_M3_STORY || process.env.CG_M3_UI ? 'm3' : process.env.CG_M2_ACTION ? 'm2' : 'm1';
 await mkdir(output, { recursive: true });
 const browser = spawn(chrome, [
   '--headless=new', '--no-sandbox', '--disable-dev-shm-usage', '--use-angle=swiftshader',
@@ -77,6 +77,14 @@ try {
     await writeFile(path.join(output, 'm1-startup-failure.png'), Buffer.from(shot.data, 'base64'));
     throw new Error(`window.__cg.ready did not become true. State: ${JSON.stringify({ pageState, stateErrors, browserErrors, requests: requests.filter((url) => url.startsWith('http')) })}`);
   }
+  let m3Ui = null;
+  if (process.env.CG_M3_UI === '1') {
+    await cdp('Emulation.setDeviceMetricsOverride', { width: 1366, height: 768, deviceScaleFactor: 1, mobile: false });
+    m3Ui = await evaluate(`(() => { const loading=document.querySelector('.loading'),button=loading.querySelector('button'),progress=loading.querySelector('.progress span'); return {visible:getComputedStyle(loading).visibility!=='hidden'&&getComputedStyle(loading).opacity!=='0',buttonEnabled:!button.disabled,progress:parseFloat(progress.style.width),title:loading.querySelector('h1').textContent}; })()`);
+    const loadingShot = await cdp('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false });
+    await writeFile(path.join(output, 'm3-00-loading.png'), Buffer.from(loadingShot.data, 'base64'));
+    if (!m3Ui.visible || !m3Ui.buttonEnabled || m3Ui.progress !== 100 || m3Ui.title !== 'The Clockwork Garden') throw new Error(`Loading screen check failed: ${JSON.stringify(m3Ui)}`);
+  }
   await evaluate(`document.querySelector('.loading button')?.click()`);
   await delay(800);
 
@@ -87,6 +95,14 @@ try {
     await writeFile(path.join(output, name), Buffer.from(shot.data, 'base64'));
   }
   await evaluate(`document.querySelector('.overlay').hidden = false`);
+  if (process.env.CG_M3_UI === '1') {
+    await evaluate(`document.querySelector('.credits-open').click()`);
+    m3Ui.credits = await evaluate(`({ visible:!document.querySelector('.credits-panel').hidden, text:document.querySelector('.credits-card pre').textContent })`);
+    if (!m3Ui.credits.visible || !m3Ui.credits.text.includes('CC0 1.0 Universal') || !m3Ui.credits.text.includes('three.js')) throw new Error(`Credits panel check failed: ${JSON.stringify(m3Ui.credits)}`);
+    await evaluate(`document.querySelector('.credits-close').click()`);
+    m3Ui.beginHidesLoading = await evaluate(`document.querySelector('.loading').classList.contains('hidden')`);
+    if (!m3Ui.beginHidesLoading) throw new Error('Begin button did not close the loading screen.');
+  }
   for (const [name, width, height] of [[`${screenshotPrefix}-04-ui-1280.png`, 1280, 720], [`${screenshotPrefix}-05-ui-1920.png`, 1920, 1080]]) {
     await cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
     await delay(100);
@@ -146,7 +162,119 @@ try {
       throw new Error(`A-06 sequence check failed: ${JSON.stringify(m2Sequence)}`);
     }
   }
-  if (process.env.CG_M2_ACTION !== 'sequence') await delay(30000);
+  let m3Interact = null;
+  if (process.env.CG_M3_INTERACT === '1') {
+    await cdp('Page.navigate', { url: `${new URL(baseUrl).origin}/?mode=interact&autostart=1&ui=1` });
+    let interactReady = false;
+    for (let i = 0; i < 100; i++) { interactReady = await evaluate('Boolean(window.__cg?.ready)'); if (interactReady) break; await delay(100); }
+    if (!interactReady) throw new Error('Fresh Interact page did not become ready.');
+    const viewport = await evaluate('({ width: innerWidth, height: innerHeight })');
+    const beforeDrag = await evaluate('({ camera: window.__cg.camera.position.toArray(), stats: window.__cg.actions.stats() })');
+    await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 170, y: 190 });
+    await cdp('Input.dispatchMouseEvent', { type: 'mousePressed', x: 170, y: 190, button: 'left', buttons: 1, clickCount: 1 });
+    await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 255, y: 230, button: 'left', buttons: 1 });
+    await cdp('Input.dispatchMouseEvent', { type: 'mouseReleased', x: 255, y: 230, button: 'left', buttons: 0 });
+    await delay(350);
+    const afterDrag = await evaluate('({ camera: window.__cg.camera.position.toArray(), stats: window.__cg.actions.stats() })');
+    if (JSON.stringify(beforeDrag.stats) !== JSON.stringify(afterDrag.stats) || Math.hypot(...afterDrag.camera.map((v, i) => v - beforeDrag.camera[i])) < 0.1) {
+      throw new Error(`Interact drag check failed: ${JSON.stringify({ beforeDrag, afterDrag })}`);
+    }
+    const order = [2, 0, 1];
+    for (const id of order) {
+      await cdp('Emulation.setDeviceMetricsOverride', { width: 1366, height: 768, deviceScaleFactor: 1, mobile: false });
+      const candidates = await evaluate(`(() => { const root=window.__cg.machines.roots[${id}], result=[], Vector3=window.__cg.camera.position.constructor; root.updateMatrixWorld(true); root.traverse(object=>{if(!object.isMesh)return; const attr=object.geometry.attributes.position; if(!attr)return; const stride=Math.max(1,Math.floor(attr.count/60)); for(let i=0;i<attr.count;i+=stride){const point=new Vector3().fromBufferAttribute(attr,i); object.localToWorld(point); point.project(window.__cg.camera); if(Math.abs(point.x)<.98&&Math.abs(point.y)<.98&&point.z<1)result.push({x:(point.x+1)*innerWidth/2,y:(1-point.y)*innerHeight/2,ndc:[point.x,point.y,point.z]});}}); return result; })()`);
+      if (!candidates.length) throw new Error(`Machine ${id} has no projected mesh candidates.`);
+      let target = null;
+      let label = '';
+      for (const candidate of candidates) {
+        await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: candidate.x, y: candidate.y });
+        await delay(90);
+        label = await evaluate(`document.querySelector('.hover-label').textContent`);
+        if (label === ['Windmill', 'Fountain', 'Greenhouse'][id]) { target = candidate; break; }
+      }
+      if (!target) throw new Error(`Machine ${id} hover label did not appear on its meshes; got ${JSON.stringify({ label, candidates: candidates.length })}.`);
+      await cdp('Input.dispatchMouseEvent', { type: 'mousePressed', x: target.x, y: target.y, button: 'left', buttons: 1, clickCount: 1 });
+      await cdp('Input.dispatchMouseEvent', { type: 'mouseReleased', x: target.x, y: target.y, button: 'left', buttons: 0 });
+      let completed = false;
+      for (let i = 0; i < 1800; i++) {
+        const status = await evaluate(`({ repaired:window.__cg.state.repaired[${id}], busy:window.__cg.state.busy, count:window.__cg.actions.stats().repairs[${id}] })`);
+        if (status.count > 0 && status.repaired && !status.busy) { completed = true; break; }
+        await delay(100);
+      }
+      if (!completed) throw new Error(`Interact click did not complete repair ${id}.`);
+    }
+    const result = await evaluate('({ repaired:window.__cg.state.repaired, stats:window.__cg.actions.stats(), finale:window.__cg.state.finaleDone, radius:window.__cg.state.waveRadius[3], errors:window.__cg.errors })');
+    const finaleShot = await cdp('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false });
+    await writeFile(path.join(output, 'm3-interact-finale.png'), Buffer.from(finaleShot.data, 'base64'));
+    if (JSON.stringify(result.repaired) !== '[true,true,true]' || JSON.stringify(result.stats.repairs) !== '[1,1,1]' || !result.finale || Math.abs(result.radius - 40) > 0.02 || result.errors.length) throw new Error(`Interact acceptance check failed: ${JSON.stringify(result)}`);
+    await evaluate('window.__cg.actions.resetWorld()');
+    await delay(250);
+    const reset = await evaluate('({ repaired:window.__cg.state.repaired, radius:window.__cg.state.waveRadius, life:window.__cg.state.life, busy:window.__cg.state.busy, finale:window.__cg.state.finaleDone })');
+    if (JSON.stringify(reset.repaired) !== '[false,false,false]' || reset.radius.some(Boolean) || reset.life.some(Boolean) || reset.busy || reset.finale) throw new Error(`resetWorld check failed: ${JSON.stringify(reset)}`);
+    m3Interact = { beforeDrag, afterDrag, order, result, reset, viewport };
+  }
+  let m3Story = null;
+  if (process.env.CG_M3_STORY === '1') {
+    await cdp('Page.navigate', { url: `${new URL(baseUrl).origin}/?mode=story&autostart=1&ui=0` });
+    let storyReady = false;
+    for (let i = 0; i < 100; i++) { storyReady = await evaluate('Boolean(window.__cg?.ready)'); if (storyReady) break; await delay(100); }
+    if (!storyReady) throw new Error('Story page did not become ready.');
+    let handoverReady = false;
+    for (let i = 0; i < 300; i++) {
+      const status = await evaluate('({ elapsed:window.__cg.story.elapsed, mode:window.__cg.state.mode, active:window.__cg.state.storyPlaying })');
+      if (status.elapsed > 2 && status.active) { handoverReady = true; break; }
+      await delay(100);
+    }
+    if (!handoverReady) throw new Error('Story did not begin for hand-over check.');
+    const cameraBeforeHandover = await evaluate('window.__cg.camera.position.toArray()');
+    await evaluate(`document.querySelector('[data-mode="explore"]').click()`);
+    const cameraAfterHandover = await evaluate('window.__cg.camera.position.toArray()');
+    const handoverDelta = Math.hypot(...cameraAfterHandover.map((v, i) => v - cameraBeforeHandover[i]));
+    if (handoverDelta > 0.08 || (await evaluate('window.__cg.state.mode')) !== 'explore') throw new Error(`Story hand-over jumped: ${handoverDelta}`);
+    await evaluate(`(() => { const controls=window.__cg.controls; controls.target.set(50,12,0); window.__cg.camera.position.set(65,20,0); controls.update(); })()`);
+    await delay(500);
+    const bounds = await evaluate('({ target:window.__cg.controls.target.toArray(), distance:window.__cg.controls.getDistance(), polar:window.__cg.controls.getPolarAngle() })');
+    if (Math.hypot(bounds.target[0], bounds.target[2]) > 10.01 || bounds.target[1] > 6.01 || bounds.distance > 42.01 || bounds.distance < 5.99 || bounds.polar > 1.451) throw new Error(`Explore bounds check failed: ${JSON.stringify(bounds)}`);
+    await evaluate(`document.querySelector('[data-mode="story"]').click()`);
+    let firstChapterCard = null;
+    for (let i = 0; i < 10; i++) {
+      firstChapterCard = await evaluate('({ title:document.querySelector(".chapter-card span").textContent, shown:document.querySelector(".chapter-card").classList.contains("shown") })');
+      if (firstChapterCard.shown) break;
+      await delay(100);
+    }
+    if (!firstChapterCard.shown || firstChapterCard.title !== 'I · The Frozen Garden') throw new Error(`Chapter card did not appear: ${JSON.stringify(firstChapterCard)}`);
+    let pausedCheck = false;
+    for (let i = 0; i < 500; i++) {
+      const chapter = await evaluate('window.__cg.state.chapter');
+      if (chapter >= 1 && (await evaluate('window.__cg.story.elapsed')) > 5) { pausedCheck = true; break; }
+      await delay(100);
+    }
+    if (!pausedCheck) throw new Error('Story failed to reach the pause check.');
+    await evaluate(`document.querySelector('[data-story="toggle"]').click()`);
+    const pauseBefore = await evaluate('({ elapsed:window.__cg.story.elapsed, mixer:window.__cg.tiko.mixer.time })');
+    await delay(1600);
+    const pauseAfter = await evaluate('({ elapsed:window.__cg.story.elapsed, mixer:window.__cg.tiko.mixer.time })');
+    if (Math.abs(pauseAfter.elapsed - pauseBefore.elapsed) > 0.001 || Math.abs(pauseAfter.mixer - pauseBefore.mixer) > 0.001) throw new Error(`Pause did not freeze story and Tiko: ${JSON.stringify({ pauseBefore, pauseAfter })}`);
+    await evaluate(`document.querySelector('[data-story="toggle"]').click()`);
+    await evaluate(`document.querySelector('[data-story="restart"]').click()`);
+    const restartState = await evaluate('({ elapsed:window.__cg.story.elapsed, playing:window.__cg.state.storyPlaying, chapter:window.__cg.state.chapter, repaired:window.__cg.state.repaired, radius:window.__cg.state.waveRadius, life:window.__cg.state.life })');
+    if (!restartState.playing || restartState.chapter !== 1 || JSON.stringify(restartState.repaired) !== '[false,false,false]' || restartState.radius.some(Boolean) || restartState.life.some(Boolean)) throw new Error(`Restart did not reset the frozen story: ${JSON.stringify(restartState)}`);
+    let storyComplete = false;
+    let closingCardSeen = false;
+    for (let i = 0; i < 5000; i++) {
+      const status = await evaluate('({ mode:window.__cg.state.mode, playing:window.__cg.state.storyPlaying, chapter:window.__cg.state.chapter, elapsed:window.__cg.story.elapsed, errors:window.__cg.errors })');
+      if (await evaluate('document.querySelector(".chapter-card span").textContent') === 'The garden remembers.') closingCardSeen = true;
+      if (!status.playing && status.mode === 'explore' && status.chapter === 4) { storyComplete = true; break; }
+      if (status.errors.length) throw new Error(`Story browser errors: ${JSON.stringify(status.errors)}`);
+      await delay(100);
+    }
+    const storyStatus = await evaluate('({ mode:window.__cg.state.mode, playing:window.__cg.state.storyPlaying, chapter:window.__cg.state.chapter, elapsed:window.__cg.story.elapsed, repaired:window.__cg.state.repaired, finale:window.__cg.state.finaleDone, errors:window.__cg.errors })');
+    const shot = await cdp('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false });
+    await writeFile(path.join(output, 'm3-story-ending.png'), Buffer.from(shot.data, 'base64'));
+    if (!storyComplete || storyStatus.elapsed < 90 || storyStatus.elapsed > 130 || JSON.stringify(storyStatus.repaired) !== '[true,true,true]' || !storyStatus.finale || storyStatus.errors.length || !closingCardSeen) throw new Error(`A-07 story check failed: ${JSON.stringify({ storyStatus, closingCardSeen })}`);
+    m3Story = { handoverDelta, bounds, pauseBefore, pauseAfter, restartState, firstChapterCard, closingCardSeen, result: storyStatus };
+  }
+  if (process.env.CG_M2_ACTION !== 'sequence' && !m3Interact && !m3Story) await delay(30000);
   await cdp('Emulation.setDeviceMetricsOverride', { width: 1366, height: 768, deviceScaleFactor: 1, mobile: false });
   await delay(2200);
   const stateErrors = await evaluate('window.__cg.errors');
@@ -167,7 +295,7 @@ try {
     throw new Error(`URL parameter check failed: ${JSON.stringify({ parameterReady, parameterState })}`);
   }
   if (Math.abs(actor.height - 1.6) > 0.02 || (!m2Sequence && !actor.idleRunning) || (m2Sequence && !actor.danceRunning) || actor.mixerTime < 5 || actor.castsShadow < 1) throw new Error(`Tiko animation check failed: ${JSON.stringify(actor)}`);
-  console.log(JSON.stringify({ ready, info, actor, orbitMoved, m2Repair, m2Sequence, webgl, networkRequests: requests.filter((url) => /^https?:/.test(url)), urlParameters: parameterState, screenshots: [`${screenshotPrefix}-01-frozen.png`, `${screenshotPrefix}-02-frozen-1280.png`, `${screenshotPrefix}-03-frozen-1920.png`, `${screenshotPrefix}-04-ui-1280.png`, `${screenshotPrefix}-05-ui-1920.png`, ...(m2Repair ? ['m2-06-windmill-wave.png', 'm2-07-windmill-restored.png'] : []), ...(m2Sequence ? ['m2-08-finale.png'] : [])] }, null, 2));
+  console.log(JSON.stringify({ ready, info, actor, orbitMoved, m2Repair, m2Sequence, m3Interact, m3Story, m3Ui, webgl, networkRequests: requests.filter((url) => /^https?:/.test(url)), urlParameters: parameterState, screenshots: [`${screenshotPrefix}-01-frozen.png`, `${screenshotPrefix}-02-frozen-1280.png`, `${screenshotPrefix}-03-frozen-1920.png`, `${screenshotPrefix}-04-ui-1280.png`, `${screenshotPrefix}-05-ui-1920.png`, ...(m2Repair ? ['m2-06-windmill-wave.png', 'm2-07-windmill-restored.png'] : []), ...(m2Sequence ? ['m2-08-finale.png'] : []), ...(m3Interact ? ['m3-interact-finale.png'] : []), ...(m3Story ? ['m3-story-ending.png'] : []), ...(m3Ui ? ['m3-00-loading.png'] : [])] }, null, 2));
 } catch (error) {
   console.error(error);
   process.exitCode = 1;

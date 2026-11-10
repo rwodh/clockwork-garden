@@ -6,8 +6,11 @@ import { makeGardenMaterial } from '../gfx/gardenMaterial.js';
 const WALK_SPEED = 2.2;
 const crossfade = 0.3;
 
-export async function createTiko(scene) {
-  const gltf = await new GLTFLoader().loadAsync(`${import.meta.env.BASE_URL}models/RobotExpressive.glb`);
+export async function createTiko(scene, onProgress = () => {}) {
+  const gltf = await new GLTFLoader().loadAsync(`${import.meta.env.BASE_URL}models/RobotExpressive.glb`, (event) => {
+    if (event.lengthComputable) onProgress(event.loaded / event.total);
+  });
+  onProgress(1);
   const root = gltf.scene;
   const box = new THREE.Box3().setFromObject(root);
   const height = box.max.y - box.min.y;
@@ -125,6 +128,8 @@ export async function createTiko(scene) {
     play('Idle');
   }
 
+  function setPaused(paused) { mixer.timeScale = paused ? 0 : 1; }
+
   function update(dt) {
     if (movingTo) {
       const delta = new THREE.Vector3(movingTo.x - root.position.x, 0, movingTo.z - root.position.z);
@@ -157,5 +162,5 @@ export async function createTiko(scene) {
   }
 
   play('Idle');
-  return { root, mixer, actions, playCounts, currentAction: () => currentAction, play, playOnce, walkTo, face, reset, update };
+  return { root, mixer, actions, playCounts, currentAction: () => currentAction, play, playOnce, walkTo, face, reset, setPaused, update };
 }

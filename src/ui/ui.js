@@ -1,30 +1,68 @@
 import './ui.css';
+import creditsText from '../../CREDITS.md?raw';
 
-export function createUI(onMode, onBegin) {
+export function createUI({ onMode, onBegin, onPause, onRestart, onReset }) {
   const app = document.querySelector('#app');
   const overlay = document.createElement('div');
   overlay.className = 'overlay';
-  overlay.innerHTML = `<div class="brand">A small world<strong>The Clockwork Garden</strong></div>
+  overlay.innerHTML = `<header class="brand">A small world<strong>The Clockwork Garden</strong></header>
     <div class="counter">GARDEN · <b id="count">0 / 3</b></div>
-    <div class="hint">A quiet place waiting to wake.</div>
-    <nav class="modebar" aria-label="View mode"><button data-mode="story">Story</button><button data-mode="explore" class="active">Explore</button><button data-mode="interact">Interact</button></nav>`;
+    <button class="reset" aria-label="Reset garden">Reset</button>
+    <div class="hint" aria-live="polite">A quiet place waiting to wake.</div>
+    <div class="chapter-card" aria-live="polite"><span></span></div>
+    <nav class="storybar" aria-label="Story controls"><button data-story="toggle">Pause</button><button data-story="restart">Restart story</button></nav>
+    <nav class="modebar" aria-label="View mode"><button data-mode="story">Story</button><button data-mode="explore" class="active">Explore</button><button data-mode="interact">Interact</button></nav>
+    <button class="credits-open">Credits</button>
+    <div class="hover-label" aria-live="polite"></div>
+    <section class="credits-panel" aria-label="Credits" hidden><div class="credits-card"><button class="credits-close" aria-label="Close credits">×</button><h2>Credits</h2><pre></pre></div></section>`;
   app.append(overlay);
-  for (const button of overlay.querySelectorAll('[data-mode]')) button.addEventListener('click', () => {
-    onMode(button.dataset.mode);
-    setMode(button.dataset.mode);
-  });
   const loading = document.createElement('div');
   loading.className = 'loading';
-  loading.innerHTML = '<div class="loading-card"><h1>The Clockwork Garden</h1><p>A little world, waiting</p><button>Begin</button></div>';
+  loading.innerHTML = '<div class="loading-card"><p class="eyebrow">A wordless little story</p><h1>The Clockwork Garden</h1><p class="loading-status">Waking the garden…</p><div class="progress"><span></span></div><button disabled>Begin</button></div>';
   app.append(loading);
-  loading.querySelector('button').addEventListener('click', () => { loading.classList.add('hidden'); onBegin(); });
+  const beginButton = loading.querySelector('button');
+  const creditsPanel = overlay.querySelector('.credits-panel');
+  overlay.querySelector('.credits-card pre').textContent = creditsText;
+
+  for (const button of overlay.querySelectorAll('[data-mode]')) button.addEventListener('click', () => onMode(button.dataset.mode));
+  overlay.querySelector('[data-story="toggle"]').addEventListener('click', onPause);
+  overlay.querySelector('[data-story="restart"]').addEventListener('click', onRestart);
+  overlay.querySelector('.reset').addEventListener('click', onReset);
+  overlay.querySelector('.credits-open').addEventListener('click', () => { creditsPanel.hidden = false; });
+  overlay.querySelector('.credits-close').addEventListener('click', () => { creditsPanel.hidden = true; });
+  beginButton.addEventListener('click', () => { loading.classList.add('hidden'); onBegin(); });
+
   function setMode(mode) {
     overlay.querySelectorAll('[data-mode]').forEach((item) => item.classList.toggle('active', item.dataset.mode === mode));
+    overlay.querySelector('.storybar').hidden = mode !== 'story';
   }
+
+  function showChapter(title) {
+    const card = overlay.querySelector('.chapter-card');
+    card.querySelector('span').textContent = title;
+    card.classList.add('shown');
+    clearTimeout(showChapter.timer);
+    showChapter.timer = setTimeout(() => card.classList.remove('shown'), 2800);
+  }
+
   return {
     setCount(count) { overlay.querySelector('#count').textContent = `${count} / 3`; },
     hide() { loading.classList.add('hidden'); },
     setMode,
     setVisible(visible) { overlay.hidden = !visible; },
+    setLoadingProgress(ratio) {
+      loading.querySelector('.progress span').style.width = `${Math.round(ratio * 100)}%`;
+      if (ratio >= 1) { loading.querySelector('.loading-status').textContent = 'The garden is ready'; beginButton.disabled = false; }
+    },
+    showChapter,
+    showClosing(title) { showChapter(title); },
+    showHint(mode, text) { overlay.querySelector('.hint').textContent = `${mode} · ${text}`; },
+    setPaused(paused) { overlay.querySelector('[data-story="toggle"]').textContent = paused ? 'Resume' : 'Pause'; },
+    setHover(label, event) {
+      const node = overlay.querySelector('.hover-label');
+      node.textContent = label ?? '';
+      node.hidden = !label;
+      if (label && event) { node.style.left = `${event.clientX}px`; node.style.top = `${event.clientY}px`; }
+    },
   };
 }

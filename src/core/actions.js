@@ -89,7 +89,7 @@ export function resetWorld() {
   state.chapter = 0;
   runtime.tiko?.reset();
   runtime.sky?.setRestore(0);
-  runtime.spark?.clear();
+  runtime.clearSparks?.();
   stats.repairs.fill(0);
   stats.finaleStarts = 0;
 }
