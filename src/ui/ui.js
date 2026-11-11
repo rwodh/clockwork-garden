@@ -1,5 +1,6 @@
 import './ui.css';
 import creditsText from '../../CREDITS.md?raw';
+import { markdownToHtml } from './markdown.js';
 
 export function createUI({ onMode, onBegin, onPause, onRestart, onReset, onChapter }) {
   const app = document.querySelector('#app');
@@ -14,7 +15,7 @@ export function createUI({ onMode, onBegin, onPause, onRestart, onReset, onChapt
     <nav class="modebar" aria-label="View mode"><button data-mode="story">Story</button><button data-mode="explore" class="active">Explore</button><button data-mode="interact">Interact</button></nav>
     <button class="credits-open">Credits</button>
     <div class="hover-label" aria-live="polite" hidden></div>
-    <section class="credits-panel" aria-label="Credits" hidden><div class="credits-card"><button class="credits-close" aria-label="Close credits">×</button><h2>Credits</h2><pre></pre></div></section>`;
+    <section class="credits-panel" aria-label="Credits" hidden><div class="credits-card"><button class="credits-close" aria-label="Close credits">×</button><div class="credits-body"></div></div></section>`;
   app.append(overlay);
   const loading = document.createElement('div');
   loading.className = 'loading';
@@ -23,15 +24,19 @@ export function createUI({ onMode, onBegin, onPause, onRestart, onReset, onChapt
   overlay.classList.add('before-start'); // HUD stays hidden behind the start screen
   const beginButton = loading.querySelector('button');
   const creditsPanel = overlay.querySelector('.credits-panel');
-  overlay.querySelector('.credits-card pre').textContent = creditsText;
+  // CREDITS.md stays the single source; rendered (escaped) to HTML for the panel.
+  overlay.querySelector('.credits-body').innerHTML = markdownToHtml(creditsText);
 
   for (const button of overlay.querySelectorAll('[data-mode]')) button.addEventListener('click', () => onMode(button.dataset.mode));
   overlay.querySelector('[data-story="toggle"]').addEventListener('click', onPause);
   overlay.querySelector('[data-story="restart"]').addEventListener('click', onRestart);
   overlay.querySelectorAll('[data-chapter]').forEach((button) => button.addEventListener('click', () => onChapter(Number(button.dataset.chapter))));
   overlay.querySelector('.reset').addEventListener('click', onReset);
-  overlay.querySelector('.credits-open').addEventListener('click', () => { creditsPanel.hidden = false; });
-  overlay.querySelector('.credits-close').addEventListener('click', () => { creditsPanel.hidden = true; });
+  const closeCredits = () => { creditsPanel.hidden = true; overlay.querySelector('.credits-open').focus(); };
+  overlay.querySelector('.credits-open').addEventListener('click', () => { creditsPanel.hidden = false; overlay.querySelector('.credits-close').focus(); });
+  overlay.querySelector('.credits-close').addEventListener('click', closeCredits);
+  creditsPanel.addEventListener('click', (event) => { if (event.target === creditsPanel) closeCredits(); }); // click on the backdrop
+  addEventListener('keydown', (event) => { if (event.key === 'Escape' && !creditsPanel.hidden) { event.preventDefault(); closeCredits(); } });
   beginButton.addEventListener('click', () => { loading.classList.add('hidden'); overlay.classList.remove('before-start'); onBegin(); });
 
   function setMode(mode) {

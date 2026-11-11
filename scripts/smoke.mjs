@@ -100,9 +100,16 @@ try {
   await evaluate(`document.querySelector('.overlay').hidden = false`);
   if (process.env.CG_M3_UI === '1') {
     await evaluate(`document.querySelector('.credits-open').click()`);
-    m3Ui.credits = await evaluate(`({ visible:!document.querySelector('.credits-panel').hidden, text:document.querySelector('.credits-card pre').textContent })`);
-    if (!m3Ui.credits.visible || !m3Ui.credits.text.includes('CC0 1.0 Universal') || !m3Ui.credits.text.includes('three.js')) throw new Error(`Credits panel check failed: ${JSON.stringify(m3Ui.credits)}`);
+    m3Ui.credits = await evaluate(`({ visible:!document.querySelector('.credits-panel').hidden, text:document.querySelector('.credits-body').textContent, tables:document.querySelectorAll('.credits-body table').length, links:[...document.querySelectorAll('.credits-body a')].map((a) => a.target === '_blank' && a.rel === 'noopener'), rawMarkdown:((t) => /^#|[|]---/m.test(t) || t.includes(String.fromCharCode(96)))(document.querySelector('.credits-body').textContent) })`);
+    if (!m3Ui.credits.visible || !m3Ui.credits.text.includes('CC0 1.0 Universal') || !m3Ui.credits.text.includes('three.js') || m3Ui.credits.tables < 2 || !m3Ui.credits.links.length || !m3Ui.credits.links.every(Boolean) || m3Ui.credits.rawMarkdown) throw new Error(`Credits panel check failed: ${JSON.stringify(m3Ui.credits)}`);
+    await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+    await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+    m3Ui.credits.escCloses = await evaluate(`document.querySelector('.credits-panel').hidden`);
+    if (!m3Ui.credits.escCloses) throw new Error('Esc did not close the Credits panel.');
+    await evaluate(`document.querySelector('.credits-open').click()`);
     await evaluate(`document.querySelector('.credits-close').click()`);
+    m3Ui.credits.closeButtonCloses = await evaluate(`document.querySelector('.credits-panel').hidden`);
+    if (!m3Ui.credits.closeButtonCloses) throw new Error('Close button did not close the Credits panel.');
     m3Ui.beginHidesLoading = await evaluate(`document.querySelector('.loading').classList.contains('hidden')`);
     if (!m3Ui.beginHidesLoading) throw new Error('Begin button did not close the loading screen.');
   }

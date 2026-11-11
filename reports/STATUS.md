@@ -38,6 +38,7 @@
 | 30 | Story chapter I: arc sped up mid-move; Sitting (0.42 s clip) looped as a repeated sit-down and Standing was skipped (Sitting→No in < 0.5 s); Tiko spun 0°→−119° while already walking; feet slid (2.2 m/s vs ~1.2 m/s Walking clip); camera parked 4.5 s at (1, 4.5, 8) incl. the walk; ~29° view snap into chapter II | FIXED (branch `feat/story-ch1`), see the Story chapter I table |
 | 31 | Repair walks (chapters II–IV, Interact) still run at 2.2 m/s with the 1.2 m/s Walking clip, so feet slide there | OPEN: out of scope for chapter I; fix would lengthen chapters II–IV (or speed the clip up) |
 | 32 | Smoke Explore-bounds check waited a fixed 500 ms; under load the distance clamp (applied a frame after the target clamp) had not run yet | FIXED (branch `feat/story-ch1`): waits for 4 animation frames as well |
+| 33 | Credits panel showed CREDITS.md as raw Markdown (# headings, table pipes, backticks, bare URLs); Esc did not close it | FIXED (branch `feat/story-ch1`): rendered to HTML from CREDITS.md, Esc and backdrop click close it |
 
 ## Story chapter I (branch `feat/story-ch1`, Claude Code, 2026-11-11, from `d9c9bc8`)
 
@@ -49,6 +50,7 @@
 | Tiko in frame, chapter I | VERIFIED: 100 % of 368 frames (smoke check ≥ 95 %) |
 | Clips | VERIFIED (0.1 s sampling): Sitting held (pose), Standing visible 12.5–13.3 s at half speed, No, turn −122° in ~1.3 s standing still, then Walking at 1.2 m/s; root stays at (0, 0, 1) until the walk |
 | Chapter I → II | VERIFIED: view direction changes < 1° per 0.1 s sample across the chapter change (was a ~29° snap) |
+| Credits panel | VERIFIED at 1366×768 and 1920×1080: CREDITS.md rendered (2 tables, the 5-column asset table as a card), 2 links `target=_blank rel=noopener` with short labels, sha256 wraps, no horizontal overflow, scrolls inside the card; close button, Esc and backdrop close it. Smoke `CG_M3_UI=1` checks content, tables, links, no raw Markdown, Esc and close button |
 | Not verified | Foot sliding measured from the clip's stance-foot speed, not frame-by-frame; real GPU fps; Firefox |
 
 ## Story polish (branch `feat/story-polish`, Claude Code, 2026-11-11, from `2709557`/v1.0)

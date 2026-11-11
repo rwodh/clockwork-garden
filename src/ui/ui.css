@@ -43,8 +43,29 @@ button:disabled { cursor: wait; opacity: .5; }
 .loading-card button:disabled { background: #ffffff33; color: #ffffffb0; box-shadow: none; opacity: 1; }
 .loading-card .modes { margin-top: 20px; font-size: 11px; letter-spacing: .24em; opacity: .8; }
 .credits-panel { position: fixed; inset: 0; z-index: 5; display: grid; place-items: center; padding: 20px; background: #15242ab8; pointer-events: auto; }
-.credits-card { position: relative; width: min(720px, 100%); max-height: 80vh; overflow: auto; padding: 28px; border-radius: 22px; background: #f3eee8; box-shadow: 0 20px 70px #101c2477; }
-.credits-card h2 { margin: 0 0 16px; font: 500 32px Georgia, serif; }
-.credits-card pre { margin: 0; white-space: pre-wrap; font: 12px/1.55 ui-monospace, monospace; }
+.credits-card { position: relative; width: min(660px, 100%); max-height: min(84vh, 900px); overflow: auto; overscroll-behavior: contain; padding: 30px 34px 34px; border-radius: 22px; background: #f3eee8; box-shadow: 0 20px 70px #101c2477; }
+/* Credits body: rendered from CREDITS.md by ui/markdown.js */
+.credits-body { font-size: 14px; line-height: 1.6; color: #2d3a40; overflow-wrap: break-word; }
+.credits-body h2 { margin: 0 44px 18px 0; font: 500 30px/1.15 Georgia, serif; color: #253136; }
+.credits-body h3 { margin: 26px 0 10px; padding-top: 18px; border-top: 1px solid #2531361f; font-size: 12px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: #8a6a35; }
+.credits-body h4 { margin: 18px 0 8px; font-size: 14px; }
+.credits-body p, .credits-body ul { margin: 0 0 12px; }
+.credits-body ul { padding-left: 20px; }
+.credits-body li { margin-bottom: 6px; }
+.credits-body code { padding: 1px 5px; border-radius: 5px; background: #2531360f; font: 12.5px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; overflow-wrap: anywhere; word-break: break-word; }
+.credits-body a { color: #8a5a17; text-decoration: underline; text-decoration-color: #dbab65; text-underline-offset: 3px; overflow-wrap: anywhere; }
+.credits-body a:hover { color: #253136; }
+.credits-body a:focus-visible { outline: 3px solid #dbab65; outline-offset: 2px; border-radius: 3px; }
+.credits-body table { width: 100%; margin: 4px 0 14px; border-collapse: collapse; font-size: 13.5px; }
+.credits-body th { padding: 8px 10px; border-bottom: 2px solid #dbab65; text-align: left; font-size: 11px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: #6b7479; }
+.credits-body td { padding: 9px 10px; border-bottom: 1px solid #2531361a; vertical-align: top; }
+/* Wide tables (more than three columns) are shown as cards: one block per row, a label per field. */
+.credits-body table.stacked thead { display: none; }
+.credits-body table.stacked, .credits-body table.stacked tbody, .credits-body table.stacked tr, .credits-body table.stacked td { display: block; width: 100%; }
+.credits-body table.stacked tr { margin-bottom: 12px; padding: 6px 16px; border: 1px solid #2531361a; border-left: 4px solid #dbab65; border-radius: 12px; background: #fffaf2; }
+.credits-body table.stacked td { display: grid; grid-template-columns: 84px 1fr; gap: 12px; padding: 8px 0; }
+.credits-body table.stacked td:last-child { border-bottom: 0; }
+.credits-body table.stacked td::before { content: attr(data-label); font-size: 11px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: #6b7479; padding-top: 2px; }
+@media (max-width: 600px) { .credits-card { padding: 24px 20px; } .credits-body table.stacked td { grid-template-columns: 1fr; gap: 2px; } }
 .credits-close { position: absolute; top: 14px; right: 14px; font-size: 22px; }
 @media (max-width: 600px) { .brand { left: 16px; top: 16px; } .brand strong { font-size: 19px; } .counter { top: 68px; right: 16px; } .reset { top: 68px; right: 112px; } .modebar { bottom: 16px; } .modebar button { padding: 9px 11px; } .storybar { bottom: 76px; left: 50%; transform: translateX(-50%); } .credits-open { top: 16px; left: auto; right: 16px; } .hint { bottom: 134px; max-width: calc(100vw - 24px); white-space: normal; text-align: center; } }
