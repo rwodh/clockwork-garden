@@ -22,6 +22,7 @@ import { createSky } from './gfx/sky.js';
 import { updateGardenUniforms, gardenUniforms } from './gfx/gardenMaterial.js';
 import { createRepairSparks, createFountainSpray, createPetalBurst } from './gfx/particles.js';
 import { createWindField } from './gfx/windField.js';
+import { createPollen } from './gfx/pollen.js';
 import { COLORS, MACHINE_POSITIONS, WORK_SPOTS } from './config.js';
 
 // URL debug params (?mode, ?repaired, ?ui, ?cam, ?autostart) are read from here.
@@ -83,6 +84,8 @@ const petals = createPetalBurst(scene);
 // Second petal emitter at the flower patch, origin (x, y, z).
 const flowerPetals = createPetalBurst(scene, [-3.8, 0.8, 3.8]);
 const critters = createCritters(scene, flowerPetals.burst);
+// Pollen drifting through the wind field (CPU advection, see gfx/pollen.js).
+const pollen = createPollen(scene, wind);
 // Bounded OrbitControls for Explore and Interact (see camera/explore.js).
 const explore = createExploreCamera(camera, renderer);
 let tiko = null;
@@ -137,6 +140,8 @@ function monitorQuality(frameTime) {
       renderer.setSize(innerWidth, innerHeight);
       // Grass instances in low quality: 2500 (safe 1000-5000).
       vegetation.setGrassCount(2500);
+      // Half the pollen.
+      pollen.setLowQuality(true);
     }
   }
 }
@@ -157,6 +162,7 @@ window.__cg.heartTree = heartTree;
 window.__cg.quality = qualityState;
 // Wind: __cg.wind.sample(x, z), .gust(x, z, t), .uniforms.uWindStrength.value, .showDebug(__cg.scene) / .hideDebug().
 window.__cg.wind = wind;
+window.__cg.pollen = pollen;
 window.__cg.scene = scene;
 window.__cg.uniforms = gardenUniforms;
 // Fountain sequence: phase ('frozen' | 'spray' | 'fill' | 'complete' | 'done'), level 0..1, history of phases.
@@ -275,6 +281,7 @@ startLoop((dt, time, frameTime) => {
   petals.update(time);
   flowerPetals.update(time);
   critters.update(dt, time, state.life);
+  pollen.update(sceneDt, sceneTime, renderer.domElement.height);
   sky.update(dt, time);
   waterfall.update(time, state.life, state.finaleDone);
   director.update(dt, state.storyPlaying);
