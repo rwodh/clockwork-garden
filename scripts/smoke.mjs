@@ -45,6 +45,8 @@ try {
     if (message.id) {
       const request = pending.get(message.id);
       pending.delete(message.id);
+      if (!request) return; // reply to a command that already timed out
+      clearTimeout(request.timer);
       if (message.error) request.reject(new Error(message.error.message));
       else request.resolve(message.result);
     }
@@ -58,15 +60,35 @@ try {
     if (message.method === 'Log.entryAdded' && message.params.entry.level === 'warning' && /WebGL|THREE/i.test(message.params.entry.text)) browserErrors.push(`log.warning: ` + message.params.entry.text.slice(0, 300));
     if (message.method === 'Network.requestWillBeSent') requests.push(message.params.request.url);
   });
+  // Every command must be answered within CG_CDP_TIMEOUT_MS (default 3 min); a lost reply or a closed socket
+  // fails the run with the command's name instead of hanging for ever.
+  const cdpTimeoutMs = Number(process.env.CG_CDP_TIMEOUT_MS ?? 180000);
   const cdp = (method, params = {}) => new Promise((resolve, reject) => {
     const id = ++nextId;
-    pending.set(id, { resolve, reject });
+    const timer = setTimeout(() => {
+      pending.delete(id);
+      reject(new Error(`CDP ${method} got no reply in ${cdpTimeoutMs} ms: ${JSON.stringify(params).slice(0, 240)}`));
+    }, cdpTimeoutMs);
+    pending.set(id, { resolve, reject, timer });
     socket.send(JSON.stringify({ id, method, params }));
   });
+  socket.addEventListener('close', () => {
+    for (const request of pending.values()) { clearTimeout(request.timer); request.reject(new Error('DevTools socket closed.')); }
+    pending.clear();
+  });
+  // CG_SMOKE_PATIENCE=n multiplies the length of the wall-clock wait loops (story, repairs, fountain). Software
+  // rendering can run the scene several times slower than real time; the checks themselves use scene time and
+  // are not relaxed by this.
+  const patience = Math.max(1, Number(process.env.CG_SMOKE_PATIENCE ?? 1));
+  // CG_SMOKE_TRACE=1 prints each step (time since start + start of the expression) to stderr; polling loops print once.
+  const trace = process.env.CG_SMOKE_TRACE === '1';
+  const traceStart = Date.now();
+  const recentlyTraced = [];
   await Promise.all([cdp('Page.enable'), cdp('Runtime.enable'), cdp('Log.enable'), cdp('Network.enable')]);
   await cdp('Page.navigate', { url: baseUrl });
   await delay(1800);
   const evaluate = async (expression) => {
+    if (trace && !recentlyTraced.includes(expression)) { recentlyTraced.push(expression); if (recentlyTraced.length > 3) recentlyTraced.shift(); console.error(`[${((Date.now() - traceStart) / 1000).toFixed(1)}s] ${expression.slice(0, 110).replace(/\s+/g, ' ')}`); }
     const result = await cdp('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
     if (result.exceptionDetails) throw new Error(JSON.stringify({ text: result.exceptionDetails.text, exception: result.exceptionDetails.exception?.description, stack: result.exceptionDetails.stackTrace?.callFrames?.slice(0, 4) }));
     return result.result.value;
@@ -134,7 +156,7 @@ try {
     await evaluate(`(() => { window.__cg.__repairDone=false; window.__cg.__repairError=null; window.__cg.actions.repair(0).then(()=>window.__cg.__repairDone=true,error=>{window.__cg.__repairError=String(error);window.__cg.errors.push(String(error));}); return 'started'; })()`);
     let waveShot = false;
     let surpriseDuringWave = 0;
-    for (let i = 0; i < 500; i++) {
+    for (let i = 0; i < 500 * patience; i++) {
       const sample = await evaluate(`({ done: window.__cg.__repairDone, error: window.__cg.__repairError, radius: window.__cg.state.waveRadius[0] })`);
       if (!surpriseDuringWave && sample.radius > 0.1) surpriseDuringWave = await evaluate(`window.__cg.tiko.morphValue('Surprised')`);
       if (!waveShot && sample.radius > 1.5 && sample.radius < 8.5) {
@@ -162,7 +184,7 @@ try {
     if (!freshReady) throw new Error('Fresh Interact-mode page did not become ready.');
     await evaluate(`(() => { window.__cg.__sequenceDone=false; window.__cg.__sequenceOrder=[]; window.__cg.__sequenceError=null; window.__cg.__dupRepair=null; (()=>{ const watch=()=>{ if (window.__cg.state.fountain.phase==='fill') { window.__cg.__dupRepair={ statsBefore: window.__cg.actions.stats().repairs[1] }; window.__cg.actions.repair(1).then((r)=>{ window.__cg.__dupRepair.result=r; }); } else requestAnimationFrame(watch); }; requestAnimationFrame(watch); })(); (async()=>{for(const id of [2,0,1]){const ok=await window.__cg.actions.repair(id);if(!ok)throw new Error('repair '+id+' returned false');window.__cg.__sequenceOrder.push(id);}window.__cg.__sequenceDone=true;})().catch(e=>{window.__cg.__sequenceError=String(e);window.__cg.errors.push(String(e));}); return 'started'; })()`);
     let complete = false;
-    for (let i = 0; i < 3000; i++) {
+    for (let i = 0; i < 3000 * patience; i++) {
       const result = await evaluate(`({ done: window.__cg.__sequenceDone, error: window.__cg.__sequenceError })`);
       if (result.error) throw new Error(`Repair sequence failed: ${result.error}`);
       if (result.done) { complete = true; break; }
@@ -210,7 +232,7 @@ try {
       await cdp('Input.dispatchMouseEvent', { type: 'mousePressed', x: target.x, y: target.y, button: 'left', buttons: 1, clickCount: 1 });
       await cdp('Input.dispatchMouseEvent', { type: 'mouseReleased', x: target.x, y: target.y, button: 'left', buttons: 0 });
       let completed = false;
-      for (let i = 0; i < 1800; i++) {
+      for (let i = 0; i < 1800 * patience; i++) {
         const status = await evaluate(`({ repaired:window.__cg.state.repaired[${id}], busy:window.__cg.state.busy, count:window.__cg.actions.stats().repairs[${id}] })`);
         if (id === 1 && !fountainClick) {
           const phase = await evaluate('window.__cg.fountain.phase');
@@ -223,7 +245,7 @@ try {
         if (status.count > 0 && status.repaired && !status.busy) { completed = true; break; }
         await delay(100);
       }
-      if (!completed) throw new Error(`Interact click did not complete repair ${id}.`);
+      if (!completed) throw new Error(`Interact click did not complete repair ${id}: ${JSON.stringify(await evaluate(`({ target: ${JSON.stringify(target)}, elementAtTarget: (() => { const e = document.elementFromPoint(${target.x}, ${target.y}); return e ? e.tagName + "." + e.className : null; })(), label: document.querySelector(".hover-label").textContent, mode: window.__cg.state.mode, busy: window.__cg.state.busy, repaired: window.__cg.state.repaired, stats: window.__cg.actions.stats(), waveRadius: window.__cg.state.waveRadius, tiko: { action: window.__cg.tiko.currentAction(), position: window.__cg.tiko.root.position.toArray() }, errors: window.__cg.errors, size: [innerWidth, innerHeight] })`))}`);
     }
     const result = await evaluate('({ fountain:{ history:window.__cg.fountain.history, level:window.__cg.fountain.level }, repaired:window.__cg.state.repaired, stats:window.__cg.actions.stats(), finale:window.__cg.state.finaleDone, radius:window.__cg.state.waveRadius[3], errors:window.__cg.errors, finalePetals:window.__cg.effects.petals.count() })');
     const finaleShot = await cdp('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false });
@@ -250,7 +272,7 @@ try {
       const birdPoint = await clickCritter('bird', 'Resting Bird');
       if (!(await evaluate('window.__cg.critters.birdFlying'))) throw new Error('Bird did not start its flight loop.');
       let birdReturned = false;
-      for (let i = 0; i < 800; i++) { if (!(await evaluate('window.__cg.critters.birdFlying'))) { birdReturned = true; break; } await delay(100); }
+      for (let i = 0; i < 800 * patience; i++) { if (!(await evaluate('window.__cg.critters.birdFlying'))) { birdReturned = true; break; } await delay(100); }
       if (!birdReturned) throw new Error('Bird did not return to its perch.');
       const lanternPoint = await clickCritter('lantern', 'Garden Lantern');
       if (!(await evaluate('window.__cg.critters.lanternOn'))) throw new Error('Lantern did not turn on.');
@@ -275,7 +297,7 @@ try {
     for (let i = 0; i < 100; i++) { storyReady = await evaluate('Boolean(window.__cg?.ready)'); if (storyReady) break; await delay(100); }
     if (!storyReady) throw new Error('Story page did not become ready.');
     let handoverReady = false;
-    for (let i = 0; i < 300; i++) {
+    for (let i = 0; i < 300 * patience; i++) {
       const status = await evaluate('({ elapsed:window.__cg.story.elapsed, mode:window.__cg.state.mode, active:window.__cg.state.storyPlaying })');
       if (status.elapsed > 2 && status.active) { handoverReady = true; break; }
       await delay(100);
@@ -311,7 +333,7 @@ try {
     const chapterJump = await evaluate('({ chapter:window.__cg.state.chapter, repaired:window.__cg.state.repaired, life:window.__cg.state.life, playing:window.__cg.state.storyPlaying })');
     if (chapterJump.chapter !== 3 || JSON.stringify(chapterJump.repaired) !== '[true,false,false]' || JSON.stringify(chapterJump.life) !== '[1,0,0]' || !chapterJump.playing) throw new Error(`Chapter dot jump failed: ${JSON.stringify(chapterJump)}`);
     let fountainPause = null;
-    for (let i = 0; i < 3000; i++) { if ((await evaluate('window.__cg.fountain.phase')) === 'fill') break; await delay(50); }
+    for (let i = 0; i < 3000 * patience; i++) { if ((await evaluate('window.__cg.fountain.phase')) === 'fill') break; await delay(50); }
     await evaluate(`document.querySelector('[data-story="toggle"]').click()`);
     const fillBefore = await evaluate('({ phase:window.__cg.fountain.phase, level:window.__cg.fountain.level, spray:window.__cg.effects.fountainSpray.lifeValue() })');
     await delay(1500);
@@ -326,7 +348,7 @@ try {
     const chapterReset = await evaluate('({ chapter:window.__cg.state.chapter, repaired:window.__cg.state.repaired, playing:window.__cg.state.storyPlaying })');
     if (chapterReset.chapter !== 1 || chapterReset.repaired.some(Boolean) || !chapterReset.playing) throw new Error(`Story restart after chapter jump failed: ${JSON.stringify(chapterReset)}`);
     let pausedCheck = false;
-    for (let i = 0; i < 500; i++) {
+    for (let i = 0; i < 500 * patience; i++) {
       const chapter = await evaluate('window.__cg.state.chapter');
       if (chapter >= 1 && (await evaluate('window.__cg.story.elapsed')) > 5) { pausedCheck = true; break; }
       await delay(100);
@@ -345,7 +367,7 @@ try {
     if (!restartState.playing || restartState.chapter !== 1 || JSON.stringify(restartState.repaired) !== '[false,false,false]' || restartState.radius.some(Boolean) || restartState.life.some(Boolean)) throw new Error(`Restart did not reset the frozen story: ${JSON.stringify(restartState)}`);
     let storyComplete = false;
     let closingCardSeen = false;
-    for (let i = 0; i < 5000; i++) {
+    for (let i = 0; i < 5000 * patience; i++) {
       const status = await evaluate('({ mode:window.__cg.state.mode, playing:window.__cg.state.storyPlaying, chapter:window.__cg.state.chapter, elapsed:window.__cg.story.elapsed, errors:window.__cg.errors })');
       if (await evaluate('document.querySelector(".chapter-card span").textContent') === 'The garden remembers.') closingCardSeen = true;
       if (!status.playing && status.mode === 'explore' && status.chapter === 4) { storyComplete = true; break; }
