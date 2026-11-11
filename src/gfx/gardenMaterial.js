@@ -45,7 +45,7 @@ float gardenMaskAt(vec2 p) {
 // Patches the built-in toon shader. Vertex: world position, wind sway (offset grows with height^2, only where
 // restored; 1.45 = wind speed, 0.62/0.37 = gust spacing) and bloom scale. Fragment: frozen = cool-tinted
 // luminance (grey), mixed to the real colour by the mask, plus the rim glow (0.55 m wide).
-function injectGardenShader(shader) {
+export function injectGardenShader(shader) {
   Object.assign(shader.uniforms, gardenUniforms);
   shader.vertexShader = shader.vertexShader.replace('#include <common>', `#include <common>\n${declarations}`);
   shader.vertexShader = shader.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
