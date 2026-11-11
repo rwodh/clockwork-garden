@@ -52,8 +52,8 @@
 | 44 | Audio CPU cost (3 HRTF panners, about 15-30 short-lived oscillators per second, two noise loops, convolver) not measured on a real device; Firefox and Safari audio untested | OPEN |
 | 45 | Footstep and clank stereo nodes are disconnected by a 3 s wall-clock timer; pausing Story within the 0.6 s clank ring could cut its tail after resume | OPEN: cosmetic |
 | 46 | Real-GPU cost of the waterfall not measured. Main risk: fill rate of the mist puffs (24 soft points up to 256 px) and the two transparent sheets when the camera is close | OPEN: dry run on the presentation laptop; low quality halves the spray and mist |
-| 47 | The rainbow is physically placed: with the sun 53° high it only appears from low views beside the fall (mist about 56° from the anti-solar point from the start camera, so no bow there). Seen in a test view only | OPEN: by design; ask if a bow should be visible from the overview |
-| 48 | The new fall is 1.15 → 0.85 m wide (old curtain 4.2 m), so it reads smaller from the overview | OPEN: deliberate (matches the stream); `WIDTH_TOP` / `STREAM_WIDTH` are the knobs |
+| 47 | Rainbow: the window is now artistically offset to 52–60° (physical 40–42°), so a faint bow shows in the mist from wide Explore views on the waterfall side (`waterfall-07-rainbow-explore.png`: camera (26, 18, 37), distance 40.1, mist 53–60°). Steeper or closer views (mist 39–48°) still show none, and the fall's mist is out of frame in many close views | OPEN: by design; band visibility depends on the viewpoint |
+| 48 | Fall width tuned to 1.4 → 1.05 m and stream to 1.3 m (was 1.15 → 0.85 and 0.9). Still narrower than the old 4.2 m curtain | OPEN: `WIDTH_TOP` / `STREAM_WIDTH` are the knobs |
 | 49 | Motion (flow, spray drift, mist) checked with still frames and counters only; the waterfall sound was measured but not listened to | OPEN: watch and listen on real hardware |
 | 50 | The pasted brief for this task was cut off at "Verify: npm run build; default smoke (zero"; verification followed the previous tasks' pattern | OPEN: tell me if more checks were intended |
 
@@ -72,6 +72,7 @@ Verified with Chrome headless + SwiftShader against `vite preview`. Screenshots:
 | Spray, mist, rainbow | VERIFIED: spray hidden when frozen (`particles.visible` false), shown when restored; faint rainbow arc in `waterfall-04-rainbow-mist.png` (test camera below the rim). Not visible from the start camera (issue 47) |
 | Story pause | VERIFIED (`?mode=story`, thaw forced to 1): flow clock advanced 0.15 in 1 s while playing, 0 while paused (`uTime` delta 0), 0.15 in 1 s after resume |
 | Sound | VERIFIED by measurement (headless, `--mute-audio`): waterfall `PositionalAudio` (ref 6, rolloff 1.2) on the fall; effects-bus peak 0.30 at 5 m, 0.022 at 45 m; 0 when frozen. Mute and Story pause act on the master it feeds (verified for the engine on `feat/audio`, not re-run here). Nobody has listened to it |
+| Tune `02211d1` (fall 1.4 m, stream 1.3 m, rainbow 52–60°) | VERIFIED: build exit 0 (219.1 kB gzip); default smoke (`?audio=0`) exit 0; Story smoke (`CG_M3_STORY=1 CG_SMOKE_PATIENCE=4`) exit 0 in 1760 s, no errors, Story 96.62 s, chapters 0.05 / 18.45 / 36.42 / 58.95 s, Tiko in frame 100 %, roof check 0; 159 calls restored. New `waterfall-07-rainbow-explore.png` (Explore camera (26, 18, 37), target (3, 0, 9.5): faint bow in the mist), retaken `waterfall-01-restored-wide.png`. One earlier Story run died at launch after the laptop went into standby (not a test failure) |
 | Not verified | Real-GPU frame rate; motion in real time; listening; Firefox; `CG_M2_ACTION` smoke variants |
 
 ## Audio (branch `feat/audio`, Claude Code, 2026-11-11, from `58d6c0f` / v1.3)
