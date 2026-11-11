@@ -15,6 +15,8 @@ button:disabled { cursor: wait; opacity: .5; }
 .reset, .credits-open { position: absolute; top: 24px; padding: 10px 14px; background: #f3eee0d9; pointer-events: auto; }
 .reset { right: 24px; }
 .credits-open { left: 26px; top: 92px; }
+.sound-toggle { position: absolute; top: 72px; right: 24px; padding: 8px 13px; background: #f3eee0d9; pointer-events: auto; font-size: 12px; }
+.sound-toggle[aria-pressed="true"] { color: #9a6a3a; }
 .modebar, .storybar { position: absolute; bottom: 24px; display: flex; gap: 5px; padding: 6px; border: 1px solid #ffffff88; border-radius: 999px; background: #f3eee0d9; box-shadow: 0 12px 35px #26323824; pointer-events: auto; backdrop-filter: blur(14px); }
 .modebar { left: 50%; transform: translateX(-50%); }
 .storybar { left: 24px; }
@@ -68,4 +70,4 @@ button:disabled { cursor: wait; opacity: .5; }
 .credits-body table.stacked td::before { content: attr(data-label); font-size: 11px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: #6b7479; padding-top: 2px; }
 @media (max-width: 600px) { .credits-card { padding: 24px 20px; } .credits-body table.stacked td { grid-template-columns: 1fr; gap: 2px; } }
 .credits-close { position: absolute; top: 14px; right: 14px; font-size: 22px; }
-@media (max-width: 600px) { .brand { left: 16px; top: 16px; } .brand strong { font-size: 19px; } .counter { top: 68px; right: 16px; } .reset { top: 68px; right: 112px; } .modebar { bottom: 16px; } .modebar button { padding: 9px 11px; } .storybar { bottom: 76px; left: 50%; transform: translateX(-50%); } .credits-open { top: 16px; left: auto; right: 16px; } .hint { bottom: 134px; max-width: calc(100vw - 24px); white-space: normal; text-align: center; } }
+@media (max-width: 600px) { .brand { left: 16px; top: 16px; } .brand strong { font-size: 19px; } .counter { top: 68px; right: 16px; } .reset { top: 68px; right: 112px; } .modebar { bottom: 16px; } .modebar button { padding: 9px 11px; } .storybar { bottom: 76px; left: 50%; transform: translateX(-50%); } .credits-open { top: 16px; left: auto; right: 16px; } .sound-toggle { top: 116px; right: 16px; } .hint { bottom: 134px; max-width: calc(100vw - 24px); white-space: normal; text-align: center; } }

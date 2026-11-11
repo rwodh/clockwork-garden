@@ -23,9 +23,10 @@ import { updateGardenUniforms, gardenUniforms } from './gfx/gardenMaterial.js';
 import { createRepairSparks, createFountainSpray, createPetalBurst } from './gfx/particles.js';
 import { createWindField } from './gfx/windField.js';
 import { createPollen } from './gfx/pollen.js';
+import { createAudio } from './audio/engine.js';
 import { COLORS, MACHINE_POSITIONS, WORK_SPOTS } from './config.js';
 
-// URL debug params (?mode, ?repaired, ?ui, ?cam, ?autostart, ?tree, ?wind, ?quality) are read from here.
+// URL debug params (?mode, ?repaired, ?ui, ?cam, ?autostart, ?tree, ?wind, ?quality, ?audio) are read from here.
 const params = new URLSearchParams(location.search);
 const scene = new THREE.Scene();
 // Fallback clear colour behind the sky dome (hex RGB).
@@ -113,7 +114,8 @@ const actions = {
 // HTML overlay: start screen, mode bar, story bar, chapter cards, credits.
 const ui = createUI({
   onMode: (mode) => switchMode(mode),
-  onBegin: () => {},
+  // Begin is the user gesture that starts the AudioContext (browser autoplay policy).
+  onBegin: () => audio.unlock(),
   onPause: () => state.storyPlaying ? story.pause() : story.resume(),
   onRestart: () => story.start(),
   onChapter: (index) => story.jumpTo(index),
@@ -170,6 +172,18 @@ window.__cg.quality = qualityState;
 // Wind: __cg.wind.sample(x, z), .gust(x, z, t), .uniforms.uWindStrength.value, .showDebug(__cg.scene) / .hideDebug().
 window.__cg.wind = wind;
 window.__cg.pollen = pollen;
+// Procedural sound and music (src/audio/). ?audio=0 disables it; nothing is created before a user gesture.
+const audio = createAudio({
+  enabled: params.get('audio') !== '0',
+  camera,
+  state,
+  machines,
+  sparks,
+  getTiko: () => tiko,
+  wind,
+  getSceneTime: () => sceneTime,
+});
+window.__cg.audio = audio.hooks;
 window.__cg.scene = scene;
 window.__cg.uniforms = gardenUniforms;
 // Fountain sequence: phase ('frozen' | 'spray' | 'fill' | 'complete' | 'done'), level 0..1, history of phases.
@@ -291,6 +305,8 @@ startLoop((dt, time, frameTime) => {
   pollen.update(sceneDt, sceneTime, renderer.domElement.height);
   // Clouds, mini-islands and birds run on the scene clock; the camera is needed to depth-sort the clouds.
   sky.update(sceneDt, sceneTime, camera, state.finaleDone);
+  // Sound follows the state (read only); it suspends itself while Story is paused.
+  audio.update(dt, sceneDt);
   waterfall.update(time, state.life, state.finaleDone);
   director.update(dt, state.storyPlaying);
   if (state.mode !== 'story') explore.update();
