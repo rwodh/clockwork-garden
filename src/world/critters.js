@@ -14,9 +14,12 @@ function makeMesh(geometry, material, parent, position) {
 
 // Builds the flower patch, bird perch and lantern; returns update() and react(id).
 export function createCritters(scene, flowerBurst) {
-  const flowerMat = makeGardenMaterial(0xd98f9b, { bloom: true });
-  const centerMat = makeGardenMaterial(0xe5bf65, { bloom: true });
-  const stemMat = makeGardenMaterial(0x62a76a, { sway: true });
+  // Soft wind sway shared by stems, petals and centres (same wind sample and height curve, so heads stay on
+  // their stems): fixed at the ground, about 6 cm at 0.7 m.
+  const flowerWind = { y0: 0, height: 0.7 };
+  const flowerMat = makeGardenMaterial(0xd98f9b, { bloom: true, wind: flowerWind });
+  const centerMat = makeGardenMaterial(0xe5bf65, { bloom: true, wind: flowerWind });
+  const stemMat = makeGardenMaterial(0x62a76a, { wind: flowerWind });
   const flowerPatch = new THREE.Group();
   flowerPatch.name = 'Flower Patch';
   flowerPatch.position.set(-3.8, 0, 3.8);

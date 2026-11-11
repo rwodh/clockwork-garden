@@ -1,6 +1,7 @@
 // Headless screenshot helper (same Chrome/CDP approach as smoke.mjs, without the acceptance checks).
 // Usage: node scripts/shot.mjs <url> <output.png> [waitMs=4000] [jsExpression] [width=1366] [height=768]
 // The optional expression runs in the page once window.__cg.ready is true; the shot is taken waitMs later.
+// An expression starting with @ is read from that file (e.g. @checks/motion.js).
 // Prints JSON: { info: __cg.info(), errors, eval } and exits 1 on any console/shader/WebGL error.
 import { spawn } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -8,7 +9,8 @@ import { setTimeout as delay } from 'node:timers/promises';
 import os from 'node:os';
 import path from 'node:path';
 
-const [url, outFile, waitArg, expression, widthArg, heightArg] = process.argv.slice(2);
+const [url, outFile, waitArg, expressionArg, widthArg, heightArg] = process.argv.slice(2);
+const expression = expressionArg?.startsWith('@') ? await readFile(expressionArg.slice(1), 'utf8') : expressionArg;
 if (!url || !outFile) { console.error('usage: node scripts/shot.mjs <url> <output.png> [waitMs] [js] [width] [height]'); process.exit(2); }
 const waitMs = Number(waitArg ?? 4000);
 const width = Number(widthArg ?? 1366), height = Number(heightArg ?? 768);

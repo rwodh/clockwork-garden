@@ -3,9 +3,11 @@
 // into one mesh. Leaves = one InstancedMesh of alpha-tested quads with a canvas leaf-cluster texture, normals bent
 // outward from the crown centre so the crown shades as a single volume. Both materials get the garden frozen->colour
 // shader (injectGardenShader), so the tree is grey until the restoration wave reaches it.
+// Wind: bark and leaves share one GLSL function, heartTreeSway(point), so leaves ride on their branches; each leaf
+// adds its own flutter. The same vertex code runs in the shadow pass (customDepthMaterial), so the shadow sways too.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { injectGardenShader } from '../gfx/gardenMaterial.js';
+import { injectGardenShader, makeGardenDepthMaterial } from '../gfx/gardenMaterial.js';
 import { HEART_TREE_POSITION } from '../config.js';
 
 // Tree base position (x, y, z), from config.js (the wind field uses it too).
@@ -19,6 +21,65 @@ const LEAF_COUNT = 1300;
 const LEAF_SIZE = 0.5;
 // Sun direction (towards the sun), same as the light in main.js: position (-9, 19, 11).
 const SUN_DIR = new THREE.Vector3(-9, 19, 11).normalize();
+
+// Tree height used by the trunk-bend curve ((y - base) / H)^2: the crown top, metres.
+const TREE_HEIGHT = 5.6;
+const glsl = (n) => n.toFixed(3);
+
+// GLSL added after the garden declarations (needs GARDEN_WIND_CUSTOM for the wind helpers).
+// heartTreeSway(p): offset in metres for a point p of the tree (p relative to the tree base). It is zero at
+// y = 0 and uses ONE wind sample for the whole tree (1.5 m up-wind of the trunk), so bark and leaves agree.
+//   Trunk bend:  dir * 0.04 * (y / H)^2 * gust           -> about 4 cm at the top at wind speed 1.
+//   Branch sway: grows with distance from the trunk axis and with height above 2.5 m (zero below 1.8 m);
+//                three sines with a phase that varies across the crown, plus a faster jitter from turbulence
+//                -> about 12 cm at the crown edge at wind speed 1.
+const heartTreePars = `
+const vec2 HEART_TREE_BASE = vec2(${glsl(TREE_POS[0])}, ${glsl(TREE_POS[2])});
+vec3 heartTreeSway(vec3 p) {
+  WindSample wind = sampleWind(HEART_TREE_BASE - WIND_DIR * 1.5);
+  float gust = windGust(HEART_TREE_BASE, uTime);
+  vec2 side = vec2(-wind.dir.y, wind.dir.x);
+  float y = max(p.y, 0.0);
+  float trunk = y / ${glsl(TREE_HEIGHT)};
+  vec2 xz = wind.dir * (0.04 * trunk * trunk * gust * (0.7 + 0.3 * sin(uTime * 0.9)));
+  float radial = clamp(length(p.xz) / ${glsl(CROWN_RADIUS)}, 0.0, 1.0);
+  float above = clamp((y - 2.5) / 3.0, 0.0, 1.0);
+  float branch = smoothstep(1.8, 3.0, y) * clamp(0.75 * radial + 0.45 * above, 0.0, 1.0);
+  float phase = dot(p, vec3(0.5, 0.35, 0.6));
+  float a = sin(uTime * 1.6 + phase);
+  float b = sin(uTime * 1.25 + phase * 1.3 + 1.7);
+  float c = sin(uTime * 1.9 + phase * 0.7 + 0.6);
+  float jitter = wind.turbulence * sin(uTime * 4.3 + phase * 2.1);
+  xz += (wind.dir * (0.45 * gust + 0.4 * a * (0.6 + 0.4 * gust) + 0.15 * jitter) + side * (0.45 * b)) * (0.105 * branch);
+  return vec3(xz.x, 0.3 * c * 0.105 * branch, xz.y) * wind.speed * gardenMaskAt(HEART_TREE_BASE);
+}
+`;
+// Vertex code added after the garden vertex code.
+// Bark: every vertex is moved by heartTreeSway(its own position).
+// Leaves: the whole card is moved by heartTreeSway(instance origin), so it follows the branch under it. Before
+// that the card is turned a little about its own x and y axes (flutter); the flutter angle and frequency rise
+// with the wind speed and turbulence sampled at the leaf itself.
+const heartTreeMain = `
+    #ifdef HEART_TREE_LEAF
+    {
+      vec3 leafOrigin = (instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+      vec2 leafXZ = leafOrigin.xz + HEART_TREE_BASE;
+      WindSample leafWind = sampleWind(leafXZ);
+      float leafGust = windGust(leafXZ, uTime);
+      float leafSeed = fract(sin(dot(leafOrigin, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
+      float flutterRate = 2.5 + 3.5 * leafWind.speed + 5.0 * leafWind.turbulence;
+      float flutter = (leafWind.speed * (0.06 + 0.15 * leafGust) + 0.22 * leafWind.turbulence * clamp(uWindStrength, 0.0, 1.0)) * gardenMaskAt(HEART_TREE_BASE);
+      float angleX = flutter * sin(uTime * flutterRate + leafSeed * 6.2832);
+      float angleY = flutter * 0.7 * sin(uTime * flutterRate * 1.31 + leafSeed * 17.0);
+      transformed.yz = vec2(cos(angleX) * transformed.y - sin(angleX) * transformed.z, sin(angleX) * transformed.y + cos(angleX) * transformed.z);
+      transformed.xz = vec2(cos(angleY) * transformed.x + sin(angleY) * transformed.z, -sin(angleY) * transformed.x + cos(angleY) * transformed.z);
+      transformed += gardenToLocal(heartTreeSway(leafOrigin));
+    }
+    #else
+      transformed += heartTreeSway(position);
+    #endif
+`;
+const heartTreeWind = { vertexPars: heartTreePars, vertexMain: heartTreeMain };
 
 function seeded(seed) {
   return () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
@@ -224,9 +285,12 @@ export function createHeartTree(scene) {
   const barkMaterial = new THREE.MeshStandardMaterial({ map: barkTexture, roughness: 0.9, metalness: 0,
     // Slight self-light (ambient lift) so the shaded trunk stays grey-brown, not near-black.
     emissive: 0x6b5a4a, emissiveMap: barkTexture, emissiveIntensity: 0.75 });
-  barkMaterial.onBeforeCompile = injectGardenShader;
+  barkMaterial.defines.GARDEN_WIND_CUSTOM = 1;
+  barkMaterial.onBeforeCompile = (shader) => injectGardenShader(shader, heartTreeWind);
   barkMaterial.customProgramCacheKey = () => 'heartTree:bark';
   const wood = new THREE.Mesh(mergeGeometries(geometries), barkMaterial);
+  // Shadow pass: depth material with the same sway, so the trunk and limb shadows move with the wood.
+  wood.customDepthMaterial = makeGardenDepthMaterial({}, { ...heartTreeWind, defines: { GARDEN_WIND_CUSTOM: 1 }, key: 'heartTree:bark' });
   wood.castShadow = true;
   wood.receiveShadow = true;
   geometries.forEach((g) => g.dispose());
@@ -236,8 +300,10 @@ export function createHeartTree(scene) {
   const leafMaterial = new THREE.MeshStandardMaterial({
     map: makeLeafTexture(random), alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.75, metalness: 0,
   });
+  leafMaterial.defines.GARDEN_WIND_CUSTOM = 1;
+  leafMaterial.defines.HEART_TREE_LEAF = 1;
   leafMaterial.onBeforeCompile = (shader) => {
-    injectGardenShader(shader);
+    injectGardenShader(shader, heartTreeWind);
     const c = CROWN_CENTRE;
     shader.uniforms.uLeafSunDir = { value: SUN_DIR };
     shader.vertexShader = shader.vertexShader
@@ -314,6 +380,13 @@ export function createHeartTree(scene) {
   if (leaves.instanceColor) leaves.instanceColor.needsUpdate = true;
   leaves.castShadow = true;
   leaves.receiveShadow = true;
+  // Shadow pass for the leaves: same sway and flutter, and the leaf texture + alphaTest are kept so the shadow
+  // has leaf-shaped holes (alpha-tested shadow depth). three.js also copies map/alphaTest/side onto it each frame.
+  const leafDepth = makeGardenDepthMaterial({}, { ...heartTreeWind, defines: { GARDEN_WIND_CUSTOM: 1, HEART_TREE_LEAF: 1 }, key: 'heartTree:leaf' });
+  leafDepth.map = leafMaterial.map;
+  leafDepth.alphaTest = leafMaterial.alphaTest;
+  leafDepth.side = THREE.DoubleSide;
+  leaves.customDepthMaterial = leafDepth;
   group.add(leaves);
 
   // Ground shade under the crown.

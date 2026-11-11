@@ -1,9 +1,9 @@
-// Grass and trees with GPU instancing: 5000 grass blades in one draw call (InstancedMesh) with vertex-shader wind
-// sway, and the trees as two instanced meshes (trunks, crowns).
+// Grass and trees with GPU instancing: 5000 grass blades in one draw call (InstancedMesh) bent by the wind field
+// in the vertex shader, and the trees as two instanced meshes (fixed trunks, gently swaying crowns).
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { COLORS, ISLAND_RADIUS } from '../config.js';
-import { makeGardenMaterial } from '../gfx/gardenMaterial.js';
+import { makeGardenMaterial, makeGardenDepthMaterial } from '../gfx/gardenMaterial.js';
 
 // Deterministic random (LCG) so the layout is the same on every load.
 function seeded(seed) {
@@ -43,7 +43,9 @@ export function createVegetation(scene) {
   scene.add(grass);
 
   const trunkMat = makeGardenMaterial(COLORS.trunk);
-  const leafMat = makeGardenMaterial(COLORS.leaf);
+  // Crown sway: nothing moves below y 1.3 m (trunk top), full sway (about 6 cm) at y 3.9 m (crown top).
+  const crownWind = { y0: 1.3, height: 2.6 };
+  const leafMat = makeGardenMaterial(COLORS.leaf, { wind: crownWind });
   // Tree positions (x, z); a tree is kept only if it fits inside the island.
   const trees = [
     [-10.5, -7.3], [-11, 3.9], [-5, 9.8], [7.9, 8], [10.3, 1.3], [2.7, -10.7],
@@ -68,9 +70,12 @@ export function createVegetation(scene) {
   });
   trunk.castShadow = true; trunk.receiveShadow = true; trunk.instanceMatrix.needsUpdate = true;
   crown.castShadow = true; crown.receiveShadow = true; crown.instanceMatrix.needsUpdate = true;
+  // Same vertex code in the shadow pass, so the crown's shadow sways with it.
+  crown.customDepthMaterial = makeGardenDepthMaterial({ wind: crownWind });
   scene.add(trunk, crown);
   return {
     grass,
+    crown,
     // Runtime grass count (used by the adaptive quality fallback in main.js).
     setGrassCount(count) { grass.count = Math.max(1, Math.min(5000, count)); grass.instanceMatrix.needsUpdate = true; },
   };
