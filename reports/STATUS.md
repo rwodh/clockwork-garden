@@ -46,6 +46,32 @@
 | 38 | One combined smoke run failed with "Interact click did not complete repair 2" (first click). Not reproduced in the three Interact runs after it; `repair(2)` called directly completes. Suspected harness race between computing the click point and clicking | OPEN: unexplained; the failure now prints the page state |
 | 39 | The Heart Tree stands in the windmill wake of the wind field (sample speed 0.53, turbulence 0.28), so its sway is about half the nominal 4 cm trunk / 12 cm branch values quoted for wind speed 1 | OPEN: by design of the field; raise `uWindStrength` or move the sample point if more movement is wanted |
 | 40 | SPEC text is unchanged although this branch departs from it in 6.4 (pause now freezes ambient motion), 7.1 (swaying crowns and Heart Tree cast shadows), 7.3 (cloud type and count), 7.4 (CPU-advected pollen) and 12 (draw calls 165) | OPEN: recorded in `DECISIONS.md`; owner to confirm or amend SPEC |
+| 41 | **Nobody has listened to the audio yet.** Musicality, mix balance, timbre, loudness on real speakers and whether anything is harsh or tiring are unverified. Headless runs use `--mute-audio`; only levels and event counts were measured | OPEN: listen on the presentation laptop (speakers and headphones) before presenting |
+| 42 | Sound starts on Begin (mute toggle), while SPEC T3-04 says "off by default with a toggle" | OPEN: owner decision recorded in `DECISIONS.md`; SPEC not changed |
+| 43 | The Story smoke page only gets synthetic clicks, so audio never starts there; audio during Story is covered by the separate pause/resume check, not by a full Story run with sound | OPEN |
+| 44 | Audio CPU cost (3 HRTF panners, about 15-30 short-lived oscillators per second, two noise loops, convolver) not measured on a real device; Firefox and Safari audio untested | OPEN |
+| 45 | Footstep and clank stereo nodes are disconnected by a 3 s wall-clock timer; pausing Story within the 0.6 s clank ring could cut its tail after resume | OPEN: cosmetic |
+
+## Audio (branch `feat/audio`, Claude Code, 2026-11-11, from `58d6c0f` / v1.3)
+
+**Nobody has listened to it.** All checks ran in headless Chrome with `--mute-audio` (the audio graph runs and
+is measured; nothing reaches a speaker). What is verified is that the graph runs, events fire and levels are as
+designed, not that it sounds good.
+
+| Check | Result |
+|---|---|
+| Build | VERIFIED: `npm run build` exit 0. JS 785.4 → 810.2 kB, gzip 208.0 → 216.2 kB (+8.2 kB, including three's audio classes) |
+| Default smoke, `CG_URL=…?ui=0&audio=0` | VERIFIED: exit 0, no console, shader or WebGL errors |
+| `?audio=0` | VERIFIED: `__cg.audio.state` = `disabled`, `levels()` = null, no sound button, no listener on the camera |
+| Audio on, real click on Begin (`CG_SHOT_CLICK`) | VERIFIED: AudioContext `running` right after Begin, no console errors. A synthetic `.click()` does not start it (no autoplay warning) |
+| Events through frozen → windmill → fountain → greenhouse + finale → 20 s → Reset (`?mode=interact`, `repair()` calls) | VERIFIED by counters: footsteps 11 / 22 / 18 per repair walk, 2 clanks per repair, a chime at each wave start plus one at the finale, droplets only after the fountain starts (40, then 88), gear ticks only after the windmill (19 / 59 / 70), one door creak, finale swell once, 3 bird chirps in the 20 s after the finale and none before. Music mode frozen → waking → finale → frozen after Reset |
+| Levels (peak, linear, overview camera) | Music max 0.105, effects max 0.257, ambience max 0.153, master max 0.42 (music about 8 dB under the effects). Frozen: music ≤ 0.04, wind 0.013 (thin); restored wind 0.15 |
+| Mute | VERIFIED: button and M key each set master to 0 ("Sound off") and back to 0.9 ("Sound on") |
+| Story pause / resume | VERIFIED (`?mode=story`, real Begin click): pause → master 0.0001, context `suspended`, audio clock stopped (0 s advance in 1.5 s); resume → `running`, master 0.9 |
+| Positional audio | VERIFIED by inspection of the live objects: `AudioListener` on the camera; windmill, fountain and greenhouse each have a `PositionalAudio` child (ref 4, rolloff 1.5, inverse, HRTF). Not verified by ear that the sound pans or gets louder near the machines |
+| Interact + critters + quality + Story smoke (`CG_M3_INTERACT=1 CG_M3_STORY=1 CG_T2_03=1 CG_T2_06=1 CG_SMOKE_PATIENCE=4`) | VERIFIED: exit 0, no errors, no off-origin requests. Interact ran with audio on (the smoke uses real mouse events). Story 96.68 s, chapter starts unchanged (0.05 / 18.45 / 36.45 / 59.02 s), Tiko in frame 100 %, roof check 0 |
+| Draw calls | 158–159 (unchanged; audio adds no geometry) |
+| Not verified | Listening (issue 41); Firefox/Safari; CPU cost on a real device; `CG_M2_ACTION` smoke variants (not run) |
 
 ## Air and sky (branch `feat/air-and-sky`, Claude Code, 2026-11-11, from `d5c121d` / v1.2)
 
