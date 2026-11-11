@@ -1,5 +1,8 @@
 import { applyInitialRepairs } from '../core/actions.js';
 import { WORK_SPOTS } from '../config.js';
+import { WALKING_CLIP_SPEED } from '../actors/tiko.js';
+
+const CH1_WALK_TO = [-2, 0, -0.4];
 
 export const CHAPTERS = [
   { title: 'I · The Frozen Garden', duration: 22 },
@@ -19,8 +22,8 @@ export function createStory({ state, actions, director, getTiko, ui, sky }) {
 
   // Wide tracking shot while Tiko walks to a machine's work spot: about 7.6 m from him, 4.2 m up,
   // FOV 46, aimed a little ahead of him so the path and the machine stay in frame. Ends on arrival.
-  function follow(id) {
-    return { dur: 12, min: 0.3, follow: { toward: WORK_SPOTS[id], back: 6.2, side: 1.4, height: 4.2, ahead: 2.6 }, fov: [0, 46], until: () => getTiko()?.currentAction() !== 'Walking' };
+  function follow(toward) {
+    return { dur: 12, min: 0.3, follow: { toward, back: 6.2, side: 1.4, height: 4.2, ahead: 2.6 }, fov: [0, 46], until: () => getTiko()?.currentAction() !== 'Walking' };
   }
 
   // Runs repair(id) (the same action Interact uses) while a chain of camera shots plays alongside it.
@@ -52,23 +55,35 @@ export function createStory({ state, actions, director, getTiko, ui, sky }) {
     if (!tiko) return;
     if (startAt <= 0) {
       await chapter(0, token);
-      tiko.play('Sitting');
-      await director.playShot({ dur: 8, pos: [[20, 16, 22], [15, 13, 17], [8, 10, 14], [-1, 10, 17]], look: [0, 1.5, 0], fov: [42, 42], ease: 'easeInOutCubic', blend: 0 });
+      // Sitting is a 0.42 s sit-down clip: hold its last frame instead of looping it.
+      tiko.pose('Sitting');
+      // Wide arc: 60 degrees of a 24 m circle, evenly spaced points and a sine ease (no speed spike).
+      await director.playShot({ dur: 7.5, pos: [[-4.17, 14, 23.64], [2.09, 13.3, 23.91], [8.21, 12.6, 22.55], [13.77, 11.8, 19.66], [18.39, 11, 15.43]], look: [0, 1.2, 0.5], fov: [42, 42], ease: 'easeInOutSine', blend: 0 });
       if (token !== runToken) return;
-      await director.playShot({ dur: 5, pos: [[-1, 10, 17], [0, 6, 11], [1, 4.5, 8]], look: 'tiko', fov: [42, 39], ease: 'easeInOutCubic' });
-      await tiko.playOnce('Standing');
+      // Crane down to a medium shot (7.8 m): Tiko full body, the windmill straight behind him.
+      await director.playShot({ dur: 5, pos: [[18.39, 11, 15.43], [12, 6.5, 10], [6.6, 3, 4.6]], look: [-1.2, 2.2, 0.2], fov: [42, 42], ease: 'easeInOutCubic', blend: 1 });
+      if (token !== runToken) return;
+      // Slow drift while he stands, looks around and turns (not awaited; the follow shot takes over).
+      director.playShot({ dur: 4.5, pos: [[6.6, 3, 4.6], [5.9, 2.8, 4.4]], look: [-1.2, 2.2, 0.2], fov: [42, 42], ease: 'easeInOutSine' });
+      await tiko.playOnce('Standing', { timeScale: 0.5, fade: 0.2 }); // 0.42 s clip played over 0.84 s
+      if (token !== runToken) return;
       await tiko.playOnce('No');
-      await wait(1, token);
-      await tiko.walkTo([-2, 0, -0.4]);
+      if (token !== runToken) return;
+      await tiko.face(CH1_WALK_TO, 3.5); // ~1.3 s turn toward the windmill before stepping off
+      if (token !== runToken) return;
+      const walkShot = director.playShot(follow(CH1_WALK_TO));
+      await tiko.walkTo(CH1_WALK_TO, { speed: WALKING_CLIP_SPEED });
+      await walkShot;
     }
 
     if (token !== runToken) return;
     if (startAt <= 1) {
       await chapter(1, token);
       // Low behind Tiko, looking past him up at the dead sails.
-      await director.playShot({ dur: 3, pos: [[1, 4.5, 8], [3.2, 3, 4.2], [3.3, 2.1, 2.4]], look: [-6.5, 1.5, -2.4], fov: [39, 44], ease: 'easeInOutCubic' });
+      // Starts where the chapter I follow shot ends and blends in (no cut on the chapter change or a chapter-dot jump).
+      await director.playShot({ dur: 3, pos: [[3.7, 4.1, 2.6], [3.6, 3, 2.8], [3.3, 2.1, 2.4]], look: [-6.5, 1.5, -2.4], fov: [44, 44], ease: 'easeInOutCubic', blend: 1 });
       await repairBeat(0, token, [
-        follow(0),
+        follow(WORK_SPOTS[0]),
         // Brief push-in on the gear train while Tiko punches (SPEC: FOV 42 -> 32 feel, kept wider at 44 -> 34).
         { dur: 2.4, pos: [[-4.9, 2.1, 1.9], [-6.1, 1.7, 1.0]], look: [-7.3, 1.0, -1.9], fov: [44, 34], ease: 'easeInOutCubic', blend: 0.8 },
         // Pull back while the wave spreads, Tiko and the turning sails in frame.
@@ -84,7 +99,7 @@ export function createStory({ state, actions, director, getTiko, ui, sky }) {
       // Down behind Tiko at the windmill, the route and the fountain ahead of him.
       await director.playShot({ dur: 3, pos: [[-14, 13, -2], [-13, 7.5, 1.6], [-11.6, 4.6, 0.6]], look: [-3, 1, -0.8], fov: [42, 46], ease: 'easeInOutCubic' });
       await repairBeat(1, token, [
-        follow(1),
+        follow(WORK_SPOTS[1]),
         // Close shot across the dry basin while Tiko works and the water rises.
         { dur: 3.6, pos: [[9.2, 2.1, -6.1], [8.7, 1.8, -5.6]], look: [5.4, 0.7, -3.3], fov: [44, 38], ease: 'easeInOutCubic', blend: 0.8 },
         // Rise as the overflow ring crosses the surface and the wave leaves the basin.
@@ -105,7 +120,7 @@ export function createStory({ state, actions, director, getTiko, ui, sky }) {
       await director.playShot({ dur: 3, pos: [[6, 14, 5], [10, 9, -3], [8, 4.8, -8.6]], look: [3.4, 1, -0.4], fov: [45, 44], ease: 'easeInOutCubic' });
       await director.playShot({ dur: 3, pos: [[8, 4.8, -8.6], [7.3, 4.3, -7.8]], look: [2.6, 1.1, 1.6], fov: [44, 42], ease: 'easeInOutCubic' });
       await repairBeat(2, token, [
-        follow(2),
+        follow(WORK_SPOTS[2]),
         // Over Tiko's shoulder through the back glass at the dark interior as the lamp warms.
         { dur: 3, pos: [[3.6, 3.0, 0.2], [3.0, 2.6, 1.1]], look: [0.5, 1.2, 6.8], fov: [44, 40], ease: 'easeInOutCubic', blend: 0.8 },
         // Round the east side (never over the roof) to the finale start.

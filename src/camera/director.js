@@ -2,7 +2,8 @@ import * as THREE from 'three';
 
 const ease = (value, kind) => kind === 'easeInOutCubic'
   ? value < 0.5 ? 4 * value ** 3 : 1 - (-2 * value + 2) ** 3 / 2
-  : kind === 'easeOutCubic' ? 1 - (1 - value) ** 3 : value;
+  : kind === 'easeOutCubic' ? 1 - (1 - value) ** 3
+  : kind === 'easeInOutSine' ? 0.5 - 0.5 * Math.cos(Math.PI * value) : value;
 
 export function createDirector(camera, getTiko) {
   let shot = null;

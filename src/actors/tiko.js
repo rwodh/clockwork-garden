@@ -4,6 +4,7 @@ import { MACHINE_POSITIONS, START, TIKO_HEIGHT } from '../config.js';
 import { makeGardenMaterial } from '../gfx/gardenMaterial.js';
 
 const WALK_SPEED = 2.2;
+export const WALKING_CLIP_SPEED = 1.2;
 const crossfade = 0.3;
 
 export async function createTiko(scene, onProgress = () => {}) {
@@ -41,6 +42,8 @@ export async function createTiko(scene, onProgress = () => {}) {
   let walkResolve = null;
   let faceTarget = null;
   let faceResolve = null;
+  let faceRate = 8;
+  let walkSpeed = WALK_SPEED;
   let currentAction = null;
 
   function expression(name = 'Neutral', weight = 1) {
@@ -69,18 +72,18 @@ export async function createTiko(scene, onProgress = () => {}) {
     return values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : 0;
   }
 
-  function setAction(name, { once = false } = {}) {
+  function setAction(name, { once = false, timeScale = 1, fade = crossfade } = {}) {
     const action = actions.get(name);
     if (!action) return null;
     playCounts[name] = (playCounts[name] ?? 0) + 1;
-    for (const other of actions.values()) if (other !== action) other.fadeOut(crossfade);
+    for (const other of actions.values()) if (other !== action) other.fadeOut(fade);
     action.reset();
     action.enabled = true;
-    action.setEffectiveTimeScale(1);
+    action.setEffectiveTimeScale(timeScale);
     action.setEffectiveWeight(1);
     action.clampWhenFinished = once;
     action.setLoop(once ? THREE.LoopOnce : THREE.LoopRepeat, once ? 1 : Infinity);
-    action.fadeIn(crossfade).play();
+    action.fadeIn(fade).play();
     currentAction = name;
     return action;
   }
@@ -89,8 +92,14 @@ export async function createTiko(scene, onProgress = () => {}) {
     setAction(name);
   }
 
-  function playOnce(name) {
-    const action = setAction(name, { once: true });
+  // Play a one-shot clip and hold its last frame (e.g. the 0.42 s Sitting clip, which loops as a
+  // repeated sit-down if played with play()). No return to Idle.
+  function pose(name, options = {}) {
+    setAction(name, { once: true, ...options });
+  }
+
+  function playOnce(name, options = {}) {
+    const action = setAction(name, { once: true, ...options });
     if (!action) return Promise.resolve(false);
     return new Promise((resolve) => {
       const onFinished = (event) => {
@@ -117,7 +126,9 @@ export async function createTiko(scene, onProgress = () => {}) {
     return new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), direction);
   }
 
-  function face(point) {
+  // rate: slerp speed (1/s). The repair default 8 turns in ~0.4 s; Story chapter I uses a slower turn.
+  function face(point, rate = 8) {
+    faceRate = rate;
     faceTarget = targetRotation(new THREE.Vector3(...point));
     if (!faceTarget) return Promise.resolve();
     return new Promise((resolve) => { faceResolve = resolve; });
@@ -131,7 +142,10 @@ export async function createTiko(scene, onProgress = () => {}) {
     return Math.hypot(point.x - (start.x + t * dx), point.z - (start.z + t * dz));
   }
 
-  function walkTo(point) {
+  // speed (m/s) defaults to WALK_SPEED (repair walks, unchanged). WALKING_CLIP_SPEED matches the
+  // Walking clip's stance-foot speed (measured 1.08-1.35 m/s at TIKO_HEIGHT), so the feet do not slide.
+  function walkTo(point, { speed = WALK_SPEED } = {}) {
+    walkSpeed = speed;
     const destination = new THREE.Vector3(...point);
     if (walkResolve) walkResolve(false);
     const start = root.position.clone();
@@ -165,7 +179,7 @@ export async function createTiko(scene, onProgress = () => {}) {
     if (movingTo) {
       const delta = new THREE.Vector3(movingTo.x - root.position.x, 0, movingTo.z - root.position.z);
       const distance = delta.length();
-      if (distance <= WALK_SPEED * dt + 0.025) {
+      if (distance <= walkSpeed * dt + 0.025) {
         root.position.x = movingTo.x;
         root.position.z = movingTo.z;
         movingTo = walkTo.rest?.shift() ?? null;
@@ -177,11 +191,11 @@ export async function createTiko(scene, onProgress = () => {}) {
         delta.normalize();
         const heading = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), delta);
         root.quaternion.slerp(heading, Math.min(1, dt * 8));
-        root.position.addScaledVector(delta, WALK_SPEED * dt);
+        root.position.addScaledVector(delta, walkSpeed * dt);
       }
     }
     if (faceTarget) {
-      root.quaternion.slerp(faceTarget, Math.min(1, dt * 8));
+      root.quaternion.slerp(faceTarget, Math.min(1, dt * faceRate));
       if (root.quaternion.angleTo(faceTarget) < 0.02) {
         root.quaternion.copy(faceTarget);
         faceTarget = null;
@@ -195,5 +209,5 @@ export async function createTiko(scene, onProgress = () => {}) {
 
   play('Idle');
   expression('Sad', 0.7);
-  return { root, mixer, actions, playCounts, currentAction: () => currentAction, play, playOnce, walkTo, face, reset, setPaused, expression, surprise: () => expression('Surprised', 1), morphValue, update, morphMeshes };
+  return { root, mixer, actions, playCounts, currentAction: () => currentAction, play, pose, playOnce, walkTo, face, reset, setPaused, expression, surprise: () => expression('Surprised', 1), morphValue, update, morphMeshes };
 }
