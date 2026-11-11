@@ -26,7 +26,7 @@ export const HEART_TREE_POSITION = [0, 0, -0.6];
 // stream passes east of the greenhouse and ends just past the rim (radius 14). Width = water surface, metres.
 export const WATERFALL_ANGLE = 0.232;
 export const STREAM_POINTS = [[3.75, 5.35], [4.25, 6.9], [4.55, 8.6], [4.35, 10.4], [3.75, 12.2], [3.236, 13.69]];
-export const STREAM_WIDTH = 0.9;
+export const STREAM_WIDTH = 1.3;
 // Restored (true) colours. The frozen look is derived from these in gardenMaterial.js
 // (luminance + cool tint), so every material keeps its own light/dark structure when grey.
 export const COLORS = {

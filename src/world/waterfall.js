@@ -9,8 +9,9 @@
 //     blue ice, with icicles at the lip.
 //  3. Spray and mist: one THREE.Points, stateless like gfx/particles.js (positions from a formula of age).
 //     Spray leaves the lip and the fall and drifts with the wind at the lip; big soft mist puffs at the bottom
-//     sink into the cloud sea. A faint rainbow appears in them where the view ray is 40-42 deg from the
-//     anti-solar direction (violet inside, red outside). Only when restored.
+//     sink into the cloud sea. A faint rainbow appears in them where the view ray is 52-60 deg from the
+//     anti-solar direction (violet inside, red outside): an artistic offset from the physical 40-42 deg, so the
+//     bow shows from the usual Explore views above the island (the sun is 53 deg high). Only when restored.
 // Everything runs on the shared scene clock (gardenUniforms.uTime / scene dt), so Story pause freezes it.
 import * as THREE from 'three';
 import { gardenUniforms, gardenDeclarations, makeGardenMaterial } from '../gfx/gardenMaterial.js';
@@ -23,8 +24,18 @@ const LIP_SPEED = 1.5;
 const GRAVITY = 9.8;
 const FALL_TIME = 1.5;
 // Fall width at the lip and at the bottom, metres (it narrows a little as the water speeds up).
-const WIDTH_TOP = 1.15;
-const WIDTH_BOTTOM = 0.85;
+const WIDTH_TOP = 1.4;
+const WIDTH_BOTTOM = 1.05;
+// Rainbow window: inner (violet) angle and width in degrees from the anti-solar point. Physical primary bow:
+// 40 and 2. Offset to 52 and 8 so the bow falls on the mist from normal Explore cameras (measured: mist at
+// 52-61 deg, spray 60-65 deg from the start camera).
+const RAINBOW_INNER_DEG = 52;
+const RAINBOW_WIDTH_DEG = 8;
+
+// Stream half-width at curve parameter s: constant, then over the last 15 % it widens to meet the fall's lip.
+export function streamHalfWidth(width, s) {
+  return 0.5 * width * (1 + (WIDTH_TOP / STREAM_WIDTH - 1) * smoothstep(0.85, 1, s));
+}
 // Spray + mist points (every 7th is a mist puff). Low quality draws half.
 const PARTICLES = 168;
 
@@ -62,7 +73,7 @@ function streamRibbon(width, y, segments = 90) {
     streamCurve.getPointAt(s, point);
     streamCurve.getTangentAt(s, tangent);
     side.set(-tangent.z, 0, tangent.x).normalize();
-    const w = width * (1 + 0.28 * smoothstep(0.85, 1, s));
+    const w = 2 * streamHalfWidth(width, s);
     for (const k of [-0.5, 0.5]) {
       positions.push(point.x + side.x * w * k, y, point.z + side.z * w * k);
       uvs.push(k + 0.5, s * length);
@@ -277,8 +288,9 @@ function makeParticleMaterial(sunDir) {
         gl_PointSize = vAlpha > 0.003 ? clamp(pixels, 1.5, 256.0) : 0.0;
       }`,
     // Rainbow: rebuild the world point under this pixel from the sprite centre and the camera's right/up axes,
-    // take its view ray, and measure the angle to the anti-solar direction (-sun). Primary bow: 40 deg (violet)
-    // to 42 deg (red). Hue from that angle, low saturation, mixed in at most 50 % = faint, never neon.
+    // take its view ray, and measure the angle to the anti-solar direction (-sun). Band: RAINBOW_INNER_DEG
+    // (violet) to + RAINBOW_WIDTH_DEG (red); physically 40-42 deg, offset for visibility (see the constants).
+    // Hue from that angle, low saturation, mixed in at most 50 % = faint, never neon.
     fragmentShader: `
       uniform vec3 uSunDir;
       uniform float uThaw;
@@ -300,7 +312,7 @@ function makeParticleMaterial(sunDir) {
         vec3 up = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]);
         vec3 world = vCenter + (right * q.x - up * q.y) * vSize;
         float angle = degrees(acos(clamp(dot(normalize(world - cameraPosition), -uSunDir), -1.0, 1.0)));
-        float k = (angle - 40.0) / 2.0;
+        float k = (angle - ${RAINBOW_INNER_DEG.toFixed(1)}) / ${RAINBOW_WIDTH_DEG.toFixed(1)};
         float band = smoothstep(-0.4, 0.1, k) * (1.0 - smoothstep(0.9, 1.4, k));
         vec3 spectrum = hsv(mix(0.76, 0.0, clamp(k, 0.0, 1.0)), 0.6, 1.0);
         vec3 color = vKind < 0.5 ? vec3(0.9, 0.96, 1.0) : vec3(0.93, 0.95, 0.98);
@@ -347,7 +359,7 @@ export function createWaterfall(scene, { sunDir = { value: new THREE.Vector3(0, 
       const s = Math.min(1, (d + random() * 0.2) / length);
       streamCurve.getPointAt(s, point);
       streamCurve.getTangentAt(s, tangent);
-      const offset = STREAM_WIDTH * 0.5 * (1 + 0.28 * smoothstep(0.85, 1, s)) + 0.08 + random() * 0.14;
+      const offset = streamHalfWidth(STREAM_WIDTH, s) + 0.08 + random() * 0.14;
       dummy.position.set(point.x - tangent.z * offset * side, 0.01, point.z + tangent.x * offset * side);
       dummy.rotation.set(random() * 3, random() * 3, random() * 3);
       const size = 0.08 + random() * 0.09;

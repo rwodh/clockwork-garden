@@ -1,6 +1,6 @@
 // Island: flat disc top, cone underside, three spline-tube paths, a shader pond and an instanced rock ring.
 import * as THREE from 'three';
-import { COLORS, ISLAND_RADIUS } from '../config.js';
+import { COLORS, ISLAND_RADIUS, STREAM_WIDTH } from '../config.js';
 import { makeGardenMaterial } from '../gfx/gardenMaterial.js';
 import { makeWaterMaterial } from '../gfx/water.js';
 import { distanceToStream } from './streamPath.js';
@@ -54,7 +54,7 @@ export function createIsland(scene) {
     dummy.rotation.set(i * 0.33, i * 0.7, i * 0.2);
     dummy.scale.set(size * 1.3, size, size);
     // A rim rock on the stream channel would dam the waterfall: hide it (scale 0); the stream has its own bank rocks.
-    if (distanceToStream(dummy.position.x, dummy.position.z) < 1) dummy.scale.setScalar(0);
+    if (distanceToStream(dummy.position.x, dummy.position.z) < STREAM_WIDTH / 2 + 0.5) dummy.scale.setScalar(0);
     dummy.updateMatrix();
     rocks.setMatrixAt(i, dummy.matrix);
   }
