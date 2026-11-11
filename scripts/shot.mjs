@@ -1,0 +1,85 @@
+// Headless screenshot helper (same Chrome/CDP approach as smoke.mjs, without the acceptance checks).
+// Usage: node scripts/shot.mjs <url> <output.png> [waitMs=4000] [jsExpression] [width=1366] [height=768]
+// The optional expression runs in the page once window.__cg.ready is true; the shot is taken waitMs later.
+// Prints JSON: { info: __cg.info(), errors, eval } and exits 1 on any console/shader/WebGL error.
+import { spawn } from 'node:child_process';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { setTimeout as delay } from 'node:timers/promises';
+import os from 'node:os';
+import path from 'node:path';
+
+const [url, outFile, waitArg, expression, widthArg, heightArg] = process.argv.slice(2);
+if (!url || !outFile) { console.error('usage: node scripts/shot.mjs <url> <output.png> [waitMs] [js] [width] [height]'); process.exit(2); }
+const waitMs = Number(waitArg ?? 4000);
+const width = Number(widthArg ?? 1366), height = Number(heightArg ?? 768);
+const chrome = process.env.CHROME_PATH ?? 'C:/Program Files/Google/Chrome/Application/chrome.exe';
+const profile = await mkdtemp(path.join(os.tmpdir(), 'cg-shot-'));
+const browser = spawn(chrome, [
+  '--headless=new', '--no-sandbox', '--disable-dev-shm-usage', '--use-angle=swiftshader',
+  '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--disable-background-networking',
+  '--remote-debugging-port=0', `--user-data-dir=${profile}`, 'about:blank',
+], { stdio: 'ignore', windowsHide: true });
+
+let socket;
+try {
+  let port;
+  for (let i = 0; i < 100 && !port; i++) {
+    try { port = Number((await readFile(path.join(profile, 'DevToolsActivePort'), 'utf8')).split(/\r?\n/)[0]); }
+    catch { await delay(100); }
+  }
+  if (!port) throw new Error('Chrome did not open its DevTools port.');
+  let target;
+  for (let i = 0; i < 100 && !target; i++) {
+    target = (await fetch(`http://127.0.0.1:${port}/json/list`).then((r) => r.json())).find((item) => item.type === 'page');
+    if (!target) await delay(100);
+  }
+  socket = new WebSocket(target.webSocketDebuggerUrl);
+  await new Promise((resolve, reject) => { socket.addEventListener('open', resolve, { once: true }); socket.addEventListener('error', reject, { once: true }); });
+  let nextId = 0;
+  const pending = new Map();
+  const browserErrors = [];
+  socket.addEventListener('message', ({ data }) => {
+    const message = JSON.parse(data);
+    if (message.id) {
+      const request = pending.get(message.id);
+      pending.delete(message.id);
+      if (message.error) request.reject(new Error(message.error.message)); else request.resolve(message.result);
+    }
+    if (message.method === 'Runtime.exceptionThrown') browserErrors.push(message.params.exceptionDetails.exception?.description ?? message.params.exceptionDetails.text);
+    if (message.method === 'Log.entryAdded' && (message.params.entry.level === 'error' || (message.params.entry.level === 'warning' && /WebGL|THREE/i.test(message.params.entry.text)))) browserErrors.push(message.params.entry.text.slice(0, 600));
+    if (message.method === 'Runtime.consoleAPICalled' && ['error', 'warning'].includes(message.params.type)) browserErrors.push(`console.${message.params.type}: ` + message.params.args.map((arg) => arg.value ?? arg.description).join(' ').slice(0, 1500));
+  });
+  const cdp = (method, params = {}) => new Promise((resolve, reject) => {
+    const id = ++nextId;
+    pending.set(id, { resolve, reject });
+    socket.send(JSON.stringify({ id, method, params }));
+  });
+  const evaluate = async (code) => {
+    const result = await cdp('Runtime.evaluate', { expression: code, returnByValue: true, awaitPromise: true });
+    if (result.exceptionDetails) throw new Error(result.exceptionDetails.exception?.description ?? result.exceptionDetails.text);
+    return result.result.value;
+  };
+  await Promise.all([cdp('Page.enable'), cdp('Runtime.enable'), cdp('Log.enable')]);
+  await cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+  await cdp('Page.navigate', { url });
+  let ready = false;
+  for (let i = 0; i < 300 && !ready; i++) { await delay(100); ready = await evaluate('Boolean(window.__cg?.ready)').catch(() => false); }
+  if (!ready) throw new Error(`window.__cg.ready never became true: ${JSON.stringify({ browserErrors, page: await evaluate("({ href: location.href, cg: typeof window.__cg, errors: window.__cg?.errors, vis: document.visibilityState })").catch(String) })}`);
+  const evalResult = expression ? await evaluate(expression) : null;
+  await delay(waitMs);
+  const shot = await cdp('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false });
+  await mkdir(path.dirname(path.resolve(outFile)), { recursive: true });
+  await writeFile(path.resolve(outFile), Buffer.from(shot.data, 'base64'));
+  const info = await evaluate('window.__cg.info()');
+  const errors = [...await evaluate('window.__cg.errors'), ...browserErrors];
+  console.log(JSON.stringify({ file: outFile, info, errors, eval: evalResult }));
+  if (errors.length) process.exitCode = 1;
+} catch (error) {
+  console.error(error);
+  process.exitCode = 1;
+} finally {
+  socket?.close();
+  if (browser.exitCode === null) browser.kill();
+  await Promise.race([new Promise((resolve) => browser.once('exit', resolve)), delay(1500)]);
+  await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {});
+}
