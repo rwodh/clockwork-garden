@@ -2,6 +2,8 @@
 // Usage: node scripts/shot.mjs <url> <output.png> [waitMs=4000] [jsExpression] [width=1366] [height=768]
 // The optional expression runs in the page once window.__cg.ready is true; the shot is taken waitMs later.
 // An expression starting with @ is read from that file (e.g. @checks/motion.js).
+// CG_SHOT_CLICK=<css selector>: once ready, click that element with a real (trusted) mouse event first, e.g. the
+// Begin button, so the page gets a user gesture (needed to start audio). Headless Chrome runs with --mute-audio.
 // Prints JSON: { info: __cg.info(), errors, eval } and exits 1 on any console/shader/WebGL error.
 import { spawn } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -18,7 +20,7 @@ const chrome = process.env.CHROME_PATH ?? 'C:/Program Files/Google/Chrome/Applic
 const profile = await mkdtemp(path.join(os.tmpdir(), 'cg-shot-'));
 const browser = spawn(chrome, [
   '--headless=new', '--no-sandbox', '--disable-dev-shm-usage', '--use-angle=swiftshader',
-  '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--disable-background-networking',
+  '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--mute-audio', '--disable-background-networking',
   '--remote-debugging-port=0', `--user-data-dir=${profile}`, 'about:blank',
 ], { stdio: 'ignore', windowsHide: true });
 
@@ -67,6 +69,14 @@ try {
   let ready = false;
   for (let i = 0; i < 300 && !ready; i++) { await delay(100); ready = await evaluate('Boolean(window.__cg?.ready)').catch(() => false); }
   if (!ready) throw new Error(`window.__cg.ready never became true: ${JSON.stringify({ browserErrors, page: await evaluate("({ href: location.href, cg: typeof window.__cg, errors: window.__cg?.errors, vis: document.visibilityState })").catch(String) })}`);
+  if (process.env.CG_SHOT_CLICK) {
+    const box = await evaluate(`(() => { const r = document.querySelector(${JSON.stringify(process.env.CG_SHOT_CLICK)})?.getBoundingClientRect(); return r ? { x: r.x + r.width / 2, y: r.y + r.height / 2 } : null; })()`);
+    if (!box) throw new Error(`CG_SHOT_CLICK: no element ${process.env.CG_SHOT_CLICK}`);
+    await cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x: box.x, y: box.y });
+    await cdp("Input.dispatchMouseEvent", { type: "mousePressed", x: box.x, y: box.y, button: "left", buttons: 1, clickCount: 1 });
+    await cdp("Input.dispatchMouseEvent", { type: "mouseReleased", x: box.x, y: box.y, button: "left", buttons: 0, clickCount: 1 });
+    await delay(300);
+  }
   const evalResult = expression ? await evaluate(expression) : null;
   await delay(waitMs);
   const shot = await cdp('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false });
