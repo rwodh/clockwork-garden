@@ -21,6 +21,7 @@ import { installDebug } from './ui/debug.js';
 import { createSky } from './gfx/sky.js';
 import { updateGardenUniforms, gardenUniforms } from './gfx/gardenMaterial.js';
 import { createRepairSparks, createFountainSpray, createPetalBurst } from './gfx/particles.js';
+import { createWindField } from './gfx/windField.js';
 import { COLORS, MACHINE_POSITIONS, WORK_SPOTS } from './config.js';
 
 // URL debug params (?mode, ?repaired, ?ui, ?cam, ?autostart) are read from here.
@@ -64,6 +65,10 @@ sun.shadow.camera.bottom = -18;
 sun.shadow.bias = -0.00012;
 sun.shadow.normalBias = 0.025;
 scene.add(sun, sun.target);
+// Wind field (see gfx/windField.js): computed once, sampled by vegetation shaders and the pollen.
+// ?tree=0 also removes the Heart Tree from the field; ?wind=1 shows the debug arrows.
+const wind = createWindField({ heartTree: params.get('tree') !== '0' });
+if (params.get('wind') === '1') wind.showDebug(scene, gardenUniforms.uTime);
 // Build the world: each create* call adds meshes to the scene graph.
 createIsland(scene);
 const vegetation = createVegetation(scene);
@@ -150,6 +155,10 @@ window.__cg.waterfall = waterfall;
 window.__cg.vegetation = vegetation;
 window.__cg.heartTree = heartTree;
 window.__cg.quality = qualityState;
+// Wind: __cg.wind.sample(x, z), .gust(x, z, t), .uniforms.uWindStrength.value, .showDebug(__cg.scene) / .hideDebug().
+window.__cg.wind = wind;
+window.__cg.scene = scene;
+window.__cg.uniforms = gardenUniforms;
 // Fountain sequence: phase ('frozen' | 'spray' | 'fill' | 'complete' | 'done'), level 0..1, history of phases.
 Object.defineProperty(window.__cg, 'fountain', { get: () => state.fountain, enumerable: true });
 
@@ -270,8 +279,9 @@ startLoop((dt, time, frameTime) => {
   waterfall.update(time, state.life, state.finaleDone);
   director.update(dt, state.storyPlaying);
   if (state.mode !== 'story') explore.update();
-  // Push the restoration-wave state into the shared shader uniforms.
-  updateGardenUniforms(time, state);
+  // Push the restoration-wave state into the shared shader uniforms. uTime is the scene clock, so wind, water
+  // ripples and everything else that reads it stand still while Story is paused.
+  updateGardenUniforms(sceneTime, state);
   updateStartPreview(dt, time);
   ui.setCount(state.repaired.filter(Boolean).length);
   if (fpsStarted === 0) fpsStarted = time;

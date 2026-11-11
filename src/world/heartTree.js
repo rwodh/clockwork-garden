@@ -6,9 +6,10 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { injectGardenShader } from '../gfx/gardenMaterial.js';
+import { HEART_TREE_POSITION } from '../config.js';
 
-// Tree base position (x, y, z). In the V between the windmill and fountain paths, just north of the junction.
-const TREE_POS = [0, 0, -0.6];
+// Tree base position (x, y, z), from config.js (the wind field uses it too).
+const TREE_POS = HEART_TREE_POSITION;
 // Crown centre in tree-local space; leaf normals point away from it.
 const CROWN_CENTRE = new THREE.Vector3(0, 4.0, 0);
 // Crown ellipsoid radii (x/z, y): leaves outside it are rejected. Crown spans about y 2.5-5.6.

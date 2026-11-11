@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { MACHINE_POSITIONS } from '../config.js';
 import { makeToonRamp } from './toonRamp.js';
+import { windUniforms } from './windField.js';
 
 // 4-step toon ramp texture: lighting is quantised into bands (cel shading).
 const ramp = makeToonRamp();
@@ -20,6 +21,8 @@ export const gardenUniforms = {
   uSway: { value: 0.28 },
   // Debug mask switch (unused by the shaders).
   uDebugMask: { value: 0 },
+  // Wind field texture and strength (gfx/windField.js), shared so every garden shader can sample the wind.
+  ...windUniforms,
 };
 
 // GLSL shared by both shaders: the uniforms and gardenMaskAt(), which is 1 inside any wave radius and 0 outside,

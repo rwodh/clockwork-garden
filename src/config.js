@@ -19,6 +19,8 @@ export const WORK_SPOTS = [
   [4.6, 0, -2.9],
   [0.5, 0, 5],
 ];
+// Heart Tree base (x, y, z): in the V between the windmill and fountain paths, just north of the junction.
+export const HEART_TREE_POSITION = [0, 0, -0.6];
 // Restored (true) colours. The frozen look is derived from these in gardenMaterial.js
 // (luminance + cool tint), so every material keeps its own light/dark structure when grey.
 export const COLORS = {
