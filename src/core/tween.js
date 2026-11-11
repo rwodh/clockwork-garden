@@ -1,3 +1,5 @@
+// Minimal tween system: animates one numeric property over time with an easing curve and returns a promise.
+// It runs on the scene clock, so Story pause freezes it and Reset cancels it.
 const activeTweens = new Set();
 export const easing = {
   linear: (t) => t,

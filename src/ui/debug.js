@@ -1,3 +1,4 @@
+// Installs the window.__cg test hooks: state, actions, camera, error log and render info (draw calls, triangles, fps).
 export function installDebug(state, actions, renderer, camera, renderStats) {
   const errors = [];
   window.addEventListener('error', (event) => errors.push(`${event.message} at ${event.filename}:${event.lineno}:${event.colno}`));

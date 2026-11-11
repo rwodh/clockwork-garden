@@ -2,6 +2,8 @@ import './ui.css';
 import creditsText from '../../CREDITS.md?raw';
 import { markdownToHtml } from './markdown.js';
 
+// HTML/CSS overlay on top of the WebGL canvas: start screen, mode bar, story controls, chapter cards, hover label
+// and credits panel. Plain DOM, no rendering.
 export function createUI({ onMode, onBegin, onPause, onRestart, onReset, onChapter }) {
   const app = document.querySelector('#app');
   const overlay = document.createElement('div');
@@ -51,6 +53,7 @@ export function createUI({ onMode, onBegin, onPause, onRestart, onReset, onChapt
     card.classList.add('shown');
     overlay.querySelectorAll('[data-chapter]').forEach((button) => button.classList.toggle('active', Number(button.dataset.chapter) === index));
     clearTimeout(showChapter.timer);
+    // 2800 ms = how long a chapter card stays on screen (safe 1500-5000).
     showChapter.timer = setTimeout(() => card.classList.remove('shown'), 2800);
   }
 

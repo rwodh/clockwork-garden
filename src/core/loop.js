@@ -1,3 +1,4 @@
+// Render loop on requestAnimationFrame. dt is clamped to 0.05 s so a tab switch does not cause a jump.
 export function startLoop(update, render) {
   let previous = performance.now();
   function frame(now) {

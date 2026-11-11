@@ -16,6 +16,8 @@ function makeMistTexture() {
   return texture;
 }
 
+// Waterfall: one plane with a procedural fragment shader (value-noise streaks scrolled down = flow), foam at the
+// crest and the splash, plus 4 billboard mist sprites. Frozen ice until the garden is restored.
 export function createWaterfall(scene) {
   const material = new THREE.ShaderMaterial({
     transparent: true,
@@ -23,6 +25,7 @@ export function createWaterfall(scene) {
     side: THREE.DoubleSide,
     uniforms: { uTime: { value: 0 }, uFlow: { value: 0 }, uRestore: { value: 0 } },
     vertexShader: `varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
+    // Fragment: two noise octaves (14x and 40x across) scroll with uFlow; deep/light/foam colours are RGB 0..1.
     fragmentShader: `
       uniform float uTime;
       uniform float uFlow;
@@ -57,10 +60,13 @@ export function createWaterfall(scene) {
       }
     `,
   });
+  // Fall height in metres (safe 3-8).
   const HEIGHT = 5.6;
   // Hangs just outside the island rim (radius 14) at azimuth theta, facing outward.
+  // Placement angle around the island (radians) and distance from the centre.
   const theta = 0.232;
   const rim = 14.06;
+  // Width 4.2 m (safe 2-6).
   const waterfall = new THREE.Mesh(new THREE.PlaneGeometry(4.2, HEIGHT, 1, 1), material);
   waterfall.position.set(Math.sin(theta) * rim, -HEIGHT / 2 + 0.05, Math.cos(theta) * rim);
   waterfall.rotation.y = theta;
@@ -87,11 +93,13 @@ export function createWaterfall(scene) {
       const dt = Math.max(0, Math.min(0.1, time - lastTime));
       lastTime = time;
       const restore = finaleDone ? 1 : life.reduce((sum, value) => sum + value, 0) / 3;
+      // 1.15 = flow speed (safe 0.5-3).
       flow += dt * 1.15 * restore; // still ice until restored, then water accelerates
       material.uniforms.uTime.value = time;
       material.uniforms.uFlow.value = flow;
       material.uniforms.uRestore.value = restore;
       for (const sprite of mist) {
+        // Mist: 0.22 = rise cycles per second, scale 1.5-3.7, peak opacity 0.42.
         const t = (time * 0.22 + sprite.userData.phase) % 1;
         sprite.position.set(
           base.x + Math.cos(theta) * sprite.userData.dx + Math.sin(theta) * (0.4 + t * 0.9),

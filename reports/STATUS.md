@@ -52,6 +52,7 @@
 | Chapter I → II | VERIFIED: view direction changes < 1° per 0.1 s sample across the chapter change (was a ~29° snap) |
 | Credits panel | VERIFIED at 1366×768 and 1920×1080: CREDITS.md rendered (2 tables, the 5-column asset table as a card), 2 links `target=_blank rel=noopener` with short labels, sha256 wraps, no horizontal overflow, scrolls inside the card; close button, Esc and backdrop close it. Smoke `CG_M3_UI=1` checks content, tables, links, no raw Markdown, Esc and close button |
 | Not verified | Foot sliding measured from the clip's stance-foot speed, not frame-by-frame; real GPU fps; Firefox |
+| Source comments + `docs/TWEAKS.md` (comments only) | VERIFIED: 253 whole `//` comment lines inserted in 23 `src/` files, 0 existing lines changed or removed (`git diff -U0`). Build output byte-identical before and after (sha256 of `index-CgAqCDNd.js`, `index-UxzDrYuf.css`, `index.html`), so no smoke run. TWEAKS.md line numbers checked against the commented source; the tweaks themselves were not run |
 
 ## Story polish (branch `feat/story-polish`, Claude Code, 2026-11-11, from `2709557`/v1.0)
 

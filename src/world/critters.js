@@ -1,3 +1,5 @@
+// Small interactive extras for Interact mode: an instanced flower patch, a bird that flies a spline path, and a
+// lantern with a point light. Clicking them triggers a reaction, not a repair.
 import * as THREE from 'three';
 import { makeGardenMaterial } from '../gfx/gardenMaterial.js';
 
@@ -10,6 +12,7 @@ function makeMesh(geometry, material, parent, position) {
   return mesh;
 }
 
+// Builds the flower patch, bird perch and lantern; returns update() and react(id).
 export function createCritters(scene, flowerBurst) {
   const flowerMat = makeGardenMaterial(0xd98f9b, { bloom: true });
   const centerMat = makeGardenMaterial(0xe5bf65, { bloom: true });
@@ -18,6 +21,7 @@ export function createCritters(scene, flowerBurst) {
   flowerPatch.name = 'Flower Patch';
   flowerPatch.position.set(-3.8, 0, 3.8);
   const stemGeometry = new THREE.CylinderGeometry(0.035, 0.055, 0.5, 5);
+  // Instancing: 9 stems, 45 petals and 9 centres in 3 draw calls.
   const stems = new THREE.InstancedMesh(stemGeometry, stemMat, 9);
   const petalGeometry = new THREE.SphereGeometry(0.12, 6, 5);
   const petals = new THREE.InstancedMesh(petalGeometry, flowerMat, 45);
@@ -26,6 +30,7 @@ export function createCritters(scene, flowerBurst) {
   let stemIndex = 0;
   let petalIndex = 0;
   let flowerIndex = 0;
+  // 3x3 grid of flowers, 0.42 m apart, 5 petals each.
   for (let row = 0; row < 3; row++) for (let column = 0; column < 3; column++) {
     const x = (column - 1) * 0.42;
     const z = (row - 1) * 0.42;
@@ -62,6 +67,7 @@ export function createCritters(scene, flowerBurst) {
     return wing;
   });
   const perchPoint = bird.position.clone();
+  // Bird flight path: closed loop through 6 points (Catmull-Rom, tension 0.35); offsets in metres.
   const flightCurve = new THREE.CatmullRomCurve3([
     perchPoint.clone(), perchPoint.clone().add(new THREE.Vector3(1.8, 2.0, 1.4)),
     perchPoint.clone().add(new THREE.Vector3(0.6, 3.2, 3.2)), perchPoint.clone().add(new THREE.Vector3(-2.2, 2.0, 1.6)),
@@ -74,6 +80,7 @@ export function createCritters(scene, flowerBurst) {
   makeMesh(new THREE.CylinderGeometry(0.045, 0.08, 1.8, 7), makeGardenMaterial(0x66554c), lantern, [0, 0.9, 0]);
   makeMesh(new THREE.BoxGeometry(0.5, 0.11, 0.11), makeGardenMaterial(0x66554c), lantern, [0, 1.72, 0]);
   const bulb = makeMesh(new THREE.SphereGeometry(0.18, 9, 6), new THREE.MeshBasicMaterial({ color: 0xffcf78 }), lantern, [0, 1.5, 0]);
+  // Lantern light: warm, off at start, range 5 m; intensity 2.8 when switched on.
   const light = new THREE.PointLight(0xffbb65, 0, 5);
   light.position.set(0, 1.5, 0);
   lantern.add(light);
@@ -89,15 +96,18 @@ export function createCritters(scene, flowerBurst) {
   }
 
   function update(dt, time, life) {
+    // Flower bounce: 7 = decay speed, 0.28 = squash amount.
     bounce = Math.max(0, bounce - dt * 7);
     flowerPatch.scale.y = 1 + Math.sin(bounce) * (bounce > 0 ? 0.28 : 0);
     const restored = Math.max(...life);
     flowerPatch.userData.bloom = restored;
     if (birdTime >= 0) {
       birdTime += dt;
+      // 6 s = bird flight duration (safe 3-10).
       const p = Math.min(1, birdTime / 6);
       bird.position.copy(flightCurve.getPoint(p));
       bird.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), flightCurve.getTangent(p).normalize());
+      // Wing flap: 22 rad/s, 0.55 rad amplitude.
       const flap = Math.sin(time * 22) * 0.55;
       wings[0].rotation.z = flap; wings[1].rotation.z = -flap;
       if (p >= 1) { birdTime = -1; bird.position.copy(perchPoint); bird.quaternion.identity(); }

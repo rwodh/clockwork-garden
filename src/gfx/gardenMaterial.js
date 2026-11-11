@@ -1,18 +1,29 @@
+// The 'garden' material: MeshToonMaterial with GLSL injected via onBeforeCompile. It adds (1) the frozen -> colour
+// restoration wave (a world-space distance mask), (2) a glowing rim on the wave front, (3) vertex-shader wind sway
+// and (4) bloom-by-scale for flowers.
 import * as THREE from 'three';
 import { MACHINE_POSITIONS } from '../config.js';
 import { makeToonRamp } from './toonRamp.js';
 
+// 4-step toon ramp texture: lighting is quantised into bands (cel shading).
 const ramp = makeToonRamp();
+// Shared uniforms: one object used by every garden material, so one update per frame drives the whole scene.
 export const gardenUniforms = {
   uTime: { value: 0 },
+  // Wave centres: the 3 machines plus the island centre (finale).
   uWaveCenter: { value: [...MACHINE_POSITIONS, [0, 0, 0]].map((p) => new THREE.Vector3(p[0], p[1], p[2])) },
   uWaveRadius: { value: [0, 0, 0, 0] },
   uWaveGlow: { value: [0, 0, 0, 0] },
+  // Wave-front rim colour (warm gold, hex RGB).
   uRimColor: { value: new THREE.Color(0xffc96d) },
+  // Wind sway strength (safe 0-0.6; 0 = still grass, 0.5+ = stormy).
   uSway: { value: 0.28 },
+  // Debug mask switch (unused by the shaders).
   uDebugMask: { value: 0 },
 };
 
+// GLSL shared by both shaders: the uniforms and gardenMaskAt(), which is 1 inside any wave radius and 0 outside,
+// with a 1.5 m soft edge (smoothstep).
 const declarations = `
 uniform float uTime;
 uniform vec3 uWaveCenter[4];
@@ -31,6 +42,9 @@ float gardenMaskAt(vec2 p) {
 }
 `;
 
+// Patches the built-in toon shader. Vertex: world position, wind sway (offset grows with height^2, only where
+// restored; 1.45 = wind speed, 0.62/0.37 = gust spacing) and bloom scale. Fragment: frozen = cool-tinted
+// luminance (grey), mixed to the real colour by the mask, plus the rim glow (0.55 m wide).
 function injectGardenShader(shader) {
   Object.assign(shader.uniforms, gardenUniforms);
   shader.vertexShader = shader.vertexShader.replace('#include <common>', `#include <common>\n${declarations}`);
@@ -69,6 +83,8 @@ function injectGardenShader(shader) {
   `);
 }
 
+// Factory. exempt = never frozen (Tiko), sway = wind (grass, stems), bloom = grow from 0 (flowers).
+// Defines create separate shader variants; customProgramCacheKey keeps them apart.
 export function makeGardenMaterial(color, { exempt = false, sway = false, bloom = false } = {}) {
   const defines = {};
   if (exempt) defines.GARDEN_EXEMPT = 1;
@@ -80,6 +96,7 @@ export function makeGardenMaterial(color, { exempt = false, sway = false, bloom 
   return material;
 }
 
+// Copies the tweened wave state into the uniforms once per frame.
 export function updateGardenUniforms(time, state) {
   gardenUniforms.uTime.value = time;
   for (let i = 0; i < 4; i++) {

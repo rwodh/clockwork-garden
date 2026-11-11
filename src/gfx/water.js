@@ -1,3 +1,5 @@
+// Water shader for the pond and the fountain: a ShaderMaterial with a vertex-shader ripple, procedural highlights,
+// a Fresnel edge and the same restoration-wave mask, so the water thaws from ice when the wave arrives.
 import * as THREE from 'three';
 import { gardenUniforms } from './gardenMaterial.js';
 
@@ -10,6 +12,7 @@ export function makeWaterMaterial(initialLife = 0) {
     transparent: true,
     depthWrite: false,
     side: THREE.DoubleSide,
+    // Vertex: ripple offset sin(x*5 + t*2) * 0.025 (amplitude safe 0-0.06; t*2 = ripple speed), only when alive.
     vertexShader: `
       uniform float uTime;
       uniform float uLife;
@@ -26,6 +29,8 @@ export function makeWaterMaterial(initialLife = 0) {
         gl_Position = projectionMatrix * viewMatrix * world;
       }
     `,
+    // Fragment: ice -> water colour by restoration, moving sine highlights (18 = stripe count, ^12 = sharpness),
+    // Fresnel tint, wave rim, fountain overflow ring and glow. Alpha 0.76 (ice) to 0.9 (water).
     fragmentShader: `
       uniform float uTime;
       uniform float uLife;

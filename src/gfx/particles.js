@@ -1,9 +1,13 @@
+// GPU particle systems: one THREE.Points per effect. Motion is computed in the vertex shader as a ballistic path
+// (p = p0 + v*t + 0.5*g*t^2), so the CPU only updates a time uniform each frame.
 import * as THREE from 'three';
 
+// Deterministic random number generator (LCG), so the effects look the same every run.
 function seeded(seed) {
   return () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
 }
 
+// Shader material for one emitter. Defaults: life 1.2 s, size 0.16, gravity 3.2 m/s^2. Additive blending glows.
 function makeParticleMaterial(color, { life = 1.2, size = 0.16, rate = 1, gravity = 3.2, continuous = false, additive = true } = {}) {
   return new THREE.ShaderMaterial({
     transparent: true,
@@ -20,6 +24,8 @@ function makeParticleMaterial(color, { life = 1.2, size = 0.16, rate = 1, gravit
       uColor: { value: new THREE.Color(color) },
       uContinuous: { value: continuous ? 1 : 0 },
     },
+    // Vertex shader: age = time since the burst (or looped per seed for a continuous jet); position from velocity and
+    // gravity; point size shrinks with distance (280 = size scale); fades out over its life.
     vertexShader: `
       attribute float aSeed;
       attribute vec3 aVelocity;
@@ -42,6 +48,7 @@ function makeParticleMaterial(color, { life = 1.2, size = 0.16, rate = 1, gravit
         vAlpha = alive * (uContinuous > 0.5 ? 0.8 : clamp(1.0 - age / max(uLife, 0.001), 0.0, 1.0));
       }
     `,
+    // Fragment shader: a soft round sprite from gl_PointCoord; nearly transparent pixels are discarded.
     fragmentShader: `
       uniform vec3 uColor;
       varying float vAlpha;
@@ -56,6 +63,7 @@ function makeParticleMaterial(color, { life = 1.2, size = 0.16, rate = 1, gravit
   });
 }
 
+// Builds count particles with random velocities: sideways 0.35..(0.35 + spread) m/s, upward 1.0-2.8 m/s.
 function createEmitter(parent, count, color, options = {}) {
   const random = seeded(options.seed ?? 91);
   const positions = new Float32Array(count * 3);
@@ -96,6 +104,7 @@ function createEmitter(parent, count, color, options = {}) {
   };
 }
 
+// Gold sparks at the work spot on each punch: 24 particles (safe 10-80), 0.72 s life, gravity 4.8.
 export function createRepairSparks(scene, workSpots) {
   const emitter = createEmitter(scene, 24, 0xffd36f, { size: 0.17, life: 0.72, gravity: 4.8, spread: 2.2, additive: true, seed: 7 });
   return {
@@ -111,6 +120,7 @@ export function createRepairSparks(scene, workSpots) {
   };
 }
 
+// Continuous fountain jet: 56 particles (safe 20-150), life 1.5 s, rate 0.8, gravity 1.25 (lower = taller jet).
 export function createFountainSpray(parent) {
   const emitter = createEmitter(parent, 56, 0xbce9ec, { continuous: true, life: 1.5, size: 0.12, rate: 0.8, gravity: 1.25, spread: 0.34, upward: true, additive: false, seed: 23 });
   // v1.0 regression: once the water shader compiled, the opaque-ish water disc (alpha 0.9, drawn after the
@@ -122,6 +132,7 @@ export function createFountainSpray(parent) {
   return emitter;
 }
 
+// Pink petal burst: 48 particles (safe 20-150), 2.6 s life, spread 3.1. Default origin = the greenhouse.
 export function createPetalBurst(scene, origin = [0.5, 1.5, 7.5]) {
   const emitter = createEmitter(scene, 48, 0xf0a6a0, { size: 0.2, life: 2.6, gravity: 1.2, spread: 3.1, additive: false, seed: 37 });
   return { ...emitter, burst: () => emitter.burst(origin) };

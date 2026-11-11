@@ -1,12 +1,16 @@
+// Sky: a large inverted sphere (BackSide) with a vertical gradient fragment shader that blends from cold grey to
+// warm blue as the garden is restored, plus 12 instanced low-poly clouds orbiting slowly.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { tween } from '../core/tween.js';
 
 export function createSky(scene) {
+  // Sky dome radius 180 m (must stay inside the camera far plane, 500).
   const geometry = new THREE.SphereGeometry(180, 32, 20);
   const material = new THREE.ShaderMaterial({
     side: THREE.BackSide,
     depthWrite: false,
+    // Sky colours: frozen top/bottom and restored (warm) top/bottom. Hex RGB, any values.
     uniforms: {
       uTopFrozen: { value: new THREE.Color(0xa9bac0) },
       uBottomFrozen: { value: new THREE.Color(0xd1c9b8) },
@@ -14,6 +18,8 @@ export function createSky(scene) {
       uBottomWarm: { value: new THREE.Color(0xffd9a8) },
       uRestore: { value: 0 },
     },
+    // Shaders: the vertex passes the view direction; the fragment mixes bottom -> top by height
+    // (smoothstep -0.30..0.38) and frozen -> warm by uRestore (0..1).
     vertexShader: `varying vec3 vDirection; void main(){ vDirection=normalize(position); gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
     fragmentShader: `uniform vec3 uTopFrozen; uniform vec3 uBottomFrozen; uniform vec3 uTopWarm; uniform vec3 uBottomWarm; uniform float uRestore; varying vec3 vDirection; void main(){
  float h=smoothstep(-0.30,0.38,vDirection.y); vec3 cold=mix(uBottomFrozen,uTopFrozen,h); vec3 warm=mix(uBottomWarm,uTopWarm,h); gl_FragColor=vec4(mix(cold,warm,uRestore),1.0);
@@ -24,6 +30,7 @@ export function createSky(scene) {
   dome.frustumCulled = false;
   scene.add(dome);
 
+  // Clouds: 4 squashed icosahedron puffs merged into one geometry, drawn 12 times by an InstancedMesh.
   const cloudMaterial = new THREE.MeshToonMaterial({ color: 0xf3f1ea, transparent: true, opacity: 0.9, depthWrite: false });
   const puffGeometry = [];
   for (let j = 0; j < 4; j++) {
@@ -38,6 +45,7 @@ export function createSky(scene) {
   clouds.frustumCulled = false;
   const cloudItems = [];
   const dummy = new THREE.Object3D();
+  // Cloud ring: radius 23-29 m, height -3..-1.35 m (below the island rim), speed 0.002-0.0029 rad/s.
   for (let i = 0; i < 12; i++) {
     const angle = i / 12 * Math.PI * 2;
     const radius = 23 + (i % 3) * 3;
@@ -58,6 +66,7 @@ export function createSky(scene) {
         material.uniforms.uRestore.value = restore.value;
       });
     },
+    // Per frame: set the sky blend, then orbit every cloud instance (instance matrices).
     update(_dt, time) {
     material.uniforms.uRestore.value = Math.max(restore.value, preview);
     cloudItems.forEach((item, index) => {

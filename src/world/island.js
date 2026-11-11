@@ -1,15 +1,18 @@
+// Island: flat disc top, cone underside, three spline-tube paths, a shader pond and an instanced rock ring.
 import * as THREE from 'three';
 import { COLORS, ISLAND_RADIUS } from '../config.js';
 import { makeGardenMaterial } from '../gfx/gardenMaterial.js';
 import { makeWaterMaterial } from '../gfx/water.js';
 
 export function createIsland(scene) {
+  // 96 segments for a smooth rim (safe 48-128).
   const top = new THREE.Mesh(new THREE.CircleGeometry(ISLAND_RADIUS, 96), makeGardenMaterial(COLORS.frozen));
   top.rotation.x = -Math.PI / 2;
   top.position.y = 0;
   top.receiveShadow = true;
   scene.add(top);
 
+  // Underside cone: radius 0.82 * island radius, depth 8 m.
   const underside = new THREE.Mesh(new THREE.ConeGeometry(ISLAND_RADIUS * 0.82, 8, 32, 4), makeGardenMaterial(COLORS.stone));
   underside.position.y = -4.1;
   underside.rotation.y = Math.PI / 8;
@@ -18,6 +21,7 @@ export function createIsland(scene) {
   scene.add(underside);
 
   const pathMat = makeGardenMaterial(COLORS.path);
+  // Path centrelines to each machine; TubeGeometry sweeps a 0.32 m radius tube along a Catmull-Rom curve.
   const routes = [
     [[0, 0.025, 1], [-2.8, 0.025, -0.1], [-5.6, 0.025, -1.6], [-7.5, 0.025, -3]],
     [[0, 0.025, 1], [2.2, 0.025, -0.8], [4.6, 0.025, -2.9], [6.5, 0.025, -4]],
@@ -30,6 +34,7 @@ export function createIsland(scene) {
     scene.add(mesh);
   }
 
+  // Pond: radius 2.4 m, centred at (3.5, 3).
   const pond = new THREE.Mesh(new THREE.CircleGeometry(2.4, 48), makeWaterMaterial());
   pond.rotation.x = -Math.PI / 2;
   pond.position.set(3.5, 0.035, 3);
@@ -37,6 +42,7 @@ export function createIsland(scene) {
 
   const rockMat = makeGardenMaterial(0x9a9186);
   const rockGeo = new THREE.DodecahedronGeometry(1, 0);
+  // 34 rocks around the rim in one draw call (InstancedMesh).
   const rocks = new THREE.InstancedMesh(rockGeo, rockMat, 34);
   const dummy = new THREE.Object3D();
   for (let i = 0; i < 34; i++) {

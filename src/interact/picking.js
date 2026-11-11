@@ -1,3 +1,5 @@
+// Mouse picking with a Raycaster: screen pixel -> normalised device coordinates -> ray from the camera -> first hit.
+// Hover enlarges the object by 2.5 %; a click (under 5 px of movement) repairs a machine or triggers a critter.
 import * as THREE from 'three';
 
 export function createPicking(camera, canvas, interactables, { getMode, getBusy, onHover, onRepair, onReact }) {
@@ -16,12 +18,14 @@ export function createPicking(camera, canvas, interactables, { getMode, getBusy,
     hovered = item;
     if (hovered) {
       hovered.previousScale = hovered.root.scale.clone();
+      // 1.025 = hover scale (safe 1.0-1.1).
       hovered.root.scale.multiplyScalar(1.025);
       onHover(hovered.label, hovered.root);
     }
   }
 
   function pick(event) {
+    // Pixel position -> NDC (-1..1) for Raycaster.setFromCamera.
     const rect = canvas.getBoundingClientRect();
     pointer.set(((event.clientX - rect.left) / rect.width) * 2 - 1, -((event.clientY - rect.top) / rect.height) * 2 + 1);
     raycaster.setFromCamera(pointer, camera);
@@ -46,6 +50,7 @@ export function createPicking(camera, canvas, interactables, { getMode, getBusy,
   canvas.addEventListener('pointerup', (event) => {
     if (!pressed) return;
     pressed = false;
+    // 5 px = drag threshold, so orbit drags do not count as clicks.
     const distance = Math.hypot(event.clientX - down.x, event.clientY - down.y);
     if (distance >= 5 || getMode() !== 'interact' || getBusy()) return;
     const item = pick(event);

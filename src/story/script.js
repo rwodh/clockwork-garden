@@ -1,9 +1,13 @@
+// Story mode: a scripted, promise-based timeline of 4 chapters. Each step awaits a camera shot (spline path,
+// look-at target, FOV) or a Tiko action. Repairs call the same repair(id) as Interact mode.
 import { applyInitialRepairs } from '../core/actions.js';
 import { WORK_SPOTS } from '../config.js';
 import { WALKING_CLIP_SPEED } from '../actors/tiko.js';
 
+// Chapter I: where Tiko walks after he stands up (x, y, z).
 const CH1_WALK_TO = [-2, 0, -0.4];
 
+// Chapter titles and nominal lengths in seconds (for the UI; real timing comes from the awaits in run()).
 export const CHAPTERS = [
   { title: 'I · The Frozen Garden', duration: 22 },
   { title: 'II · The Windmill', duration: 26 },
@@ -11,11 +15,14 @@ export const CHAPTERS = [
   { title: 'IV · The Greenhouse', duration: 36 },
 ];
 
+// Builds the timeline. runToken cancels a running timeline: every await checks it, so Restart or a chapter jump
+// stops the old run cleanly.
 export function createStory({ state, actions, director, getTiko, ui, sky }) {
   let runToken = 0;
   let waiting = null;
   let elapsed = 0;
 
+  // Pausable wait that runs on the story clock.
   function wait(seconds, token) {
     return new Promise((resolve) => { waiting = { remaining: seconds, resolve, token }; });
   }
@@ -23,6 +30,7 @@ export function createStory({ state, actions, director, getTiko, ui, sky }) {
   // Wide tracking shot while Tiko walks to a machine's work spot: about 7.6 m from him, 4.2 m up,
   // FOV 46, aimed a little ahead of him so the path and the machine stay in frame. Ends on arrival.
   function follow(toward) {
+    // back/side/height/ahead in metres, fov 46 (safe 38-55), dur 12 = maximum seconds.
     return { dur: 12, min: 0.3, follow: { toward, back: 6.2, side: 1.4, height: 4.2, ahead: 2.6 }, fov: [0, 46], until: () => getTiko()?.currentAction() !== 'Walking' };
   }
 
@@ -50,6 +58,8 @@ export function createStory({ state, actions, director, getTiko, ui, sky }) {
     return true;
   }
 
+  // Shot fields: dur = seconds (bigger = slower camera), pos = spline points (x, y, z), look = target point,
+  // fov = [from, to] degrees (safe 30-60), ease = curve name, blend = seconds to blend from the previous shot.
   async function run(token, startAt) {
     const tiko = getTiko();
     if (!tiko) return;
@@ -57,9 +67,11 @@ export function createStory({ state, actions, director, getTiko, ui, sky }) {
       await chapter(0, token);
       // Sitting is a 0.42 s sit-down clip: hold its last frame instead of looping it.
       tiko.pose('Sitting');
+      // Chapter I opening: dur 7.5 s (safe 5-12; bigger = slower orbit).
       // Wide arc: 60 degrees of a 24 m circle, evenly spaced points and a sine ease (no speed spike).
       await director.playShot({ dur: 7.5, pos: [[-4.17, 14, 23.64], [2.09, 13.3, 23.91], [8.21, 12.6, 22.55], [13.77, 11.8, 19.66], [18.39, 11, 15.43]], look: [0, 1.2, 0.5], fov: [42, 42], ease: 'easeInOutSine', blend: 0 });
       if (token !== runToken) return;
+      // dur 5 s (safe 3-8).
       // Crane down to a medium shot (7.8 m): Tiko full body, the windmill straight behind him.
       await director.playShot({ dur: 5, pos: [[18.39, 11, 15.43], [12, 6.5, 10], [6.6, 3, 4.6]], look: [-1.2, 2.2, 0.2], fov: [42, 42], ease: 'easeInOutCubic', blend: 1 });
       if (token !== runToken) return;
@@ -90,6 +102,7 @@ export function createStory({ state, actions, director, getTiko, ui, sky }) {
         { dur: 4, pos: [[-6.1, 1.7, 1.0], [-4.6, 4.2, 4.6], [-5.2, 6.5, 7]], look: [-6.2, 2.2, -2.2], fov: [34, 42], ease: 'easeInOutCubic' },
       ]);
       if (token !== runToken) return;
+      // Chapter II end: rising pull-back over the windmill, 6 s.
       await director.playShot({ dur: 6, pos: [[-8, 8, 4], [-12, 12, 1], [-14, 13, -2]], look: [-2, 1, -1], fov: [42, 42], ease: 'easeInOutCubic', blend: 1.2 });
     }
 
@@ -106,6 +119,7 @@ export function createStory({ state, actions, director, getTiko, ui, sky }) {
         { dur: 4.5, pos: [[8.7, 1.8, -5.6], [9.6, 4.6, -4.2], [10, 8, -1.6]], look: [5.4, 0.5, -2.6], fov: [38, 44], ease: 'easeInOutCubic' },
       ]);
       if (token !== runToken) return;
+      // Celebration clip after the fountain.
       await tiko.playOnce('Jump');
       // 4.5 s (was 6): repair(1) is 1.5 s longer with the fill/overflow phases, so chapter IV still starts on time.
       await director.playShot({ dur: 4.5, pos: [[10, 11, -1], [9, 13, 2], [6, 14, 5]], look: [3.5, 0.5, 2.5], fov: [44, 45], ease: 'easeInOutCubic', blend: 1 });
@@ -127,11 +141,14 @@ export function createStory({ state, actions, director, getTiko, ui, sky }) {
         { dur: 4, pos: [[3.0, 2.6, 1.1], [4.6, 3.2, 5.0], [4.8, 4.6, 9.4], [3, 6, 12]], look: [0.5, 1.5, 7.5], fov: [40, 42], ease: 'easeInOutCubic' },
       ]);
       if (token !== runToken) return;
+      // Finale: crane up and out over 10 s, FOV 42 -> 46, while Tiko dances.
       const finaleShot = director.playShot({ dur: 10, pos: [[3, 6, 12], [10, 11, 14], [17, 18, 20], [21, 20, 24]], look: [0, 1, 0], fov: [42, 46], ease: 'easeInOutCubic', blend: 1 });
       tiko.play('Dance');
       await finaleShot;
       await tiko.playOnce('Wave');
+      // Closing title text.
       ui.showClosing('The garden remembers.');
+      // 3 s hold on the closing card before switching to Explore.
       await wait(3, token);
       if (token === runToken) {
         state.storyPlaying = false;
@@ -141,6 +158,7 @@ export function createStory({ state, actions, director, getTiko, ui, sky }) {
     }
   }
 
+  // Start (or jump to) a chapter: reset the world, pre-restore earlier machines, run the timeline from there.
   function start(startAt = 0) {
     stop();
     actions.resetWorld();
@@ -158,6 +176,7 @@ export function createStory({ state, actions, director, getTiko, ui, sky }) {
     run(token, startAt).catch((error) => { window.__cg?.errors.push(String(error)); state.storyPlaying = false; });
   }
 
+  // Pause freezes the scene clock (see main.js) and the animation mixer.
   function pause() {
     if (state.mode !== 'story' || !state.storyPlaying) return;
     state.storyPlaying = false;
@@ -172,6 +191,7 @@ export function createStory({ state, actions, director, getTiko, ui, sky }) {
     ui.setPaused(false);
   }
 
+  // Stop: invalidate the current run and cancel any camera shot.
   function stop() {
     runToken++;
     if (waiting) { waiting.resolve(false); waiting = null; }
@@ -180,6 +200,7 @@ export function createStory({ state, actions, director, getTiko, ui, sky }) {
     getTiko()?.setPaused(false);
   }
 
+  // Advance the story clock and any pending wait().
   function update(dt) {
     if (state.storyPlaying) elapsed += dt;
     if (state.storyPlaying && waiting) {

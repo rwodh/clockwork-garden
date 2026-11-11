@@ -1,3 +1,4 @@
+// Single shared game state. Arrays are indexed by machine (0 windmill, 1 fountain, 2 greenhouse; 3 = finale wave).
 export const state = {
   mode: 'explore',
   repaired: [false, false, false],
