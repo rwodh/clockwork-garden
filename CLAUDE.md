@@ -47,7 +47,7 @@ Never use Vercel or Netlify. Never add server functions.
   (headless screenshot, smoke script, or explicit statement that only the build was checked).
 - Assets: only CC0 or self-made/procedural. Every new asset gets a CREDITS.md row with source URL and licence.
   Prefer procedural geometry and shaders; that is also what earns Computer Graphics marks.
-- Performance budget: 60 fps target on an integrated-GPU laptop. Bundle now about 810 kB (216 kB gzip);
+- Performance budget: 60 fps target on an integrated-GPU laptop. Bundle now about 818 kB (219 kB gzip);
   do not add more than about 150 kB gzip per feature without saying why.
 - Keep window.__cg hooks and URL params working; extend them for new features.
 

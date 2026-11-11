@@ -51,6 +51,28 @@
 | 43 | The Story smoke page only gets synthetic clicks, so audio never starts there; audio during Story is covered by the separate pause/resume check, not by a full Story run with sound | OPEN |
 | 44 | Audio CPU cost (3 HRTF panners, about 15-30 short-lived oscillators per second, two noise loops, convolver) not measured on a real device; Firefox and Safari audio untested | OPEN |
 | 45 | Footstep and clank stereo nodes are disconnected by a 3 s wall-clock timer; pausing Story within the 0.6 s clank ring could cut its tail after resume | OPEN: cosmetic |
+| 46 | Real-GPU cost of the waterfall not measured. Main risk: fill rate of the mist puffs (24 soft points up to 256 px) and the two transparent sheets when the camera is close | OPEN: dry run on the presentation laptop; low quality halves the spray and mist |
+| 47 | The rainbow is physically placed: with the sun 53° high it only appears from low views beside the fall (mist about 56° from the anti-solar point from the start camera, so no bow there). Seen in a test view only | OPEN: by design; ask if a bow should be visible from the overview |
+| 48 | The new fall is 1.15 → 0.85 m wide (old curtain 4.2 m), so it reads smaller from the overview | OPEN: deliberate (matches the stream); `WIDTH_TOP` / `STREAM_WIDTH` are the knobs |
+| 49 | Motion (flow, spray drift, mist) checked with still frames and counters only; the waterfall sound was measured but not listened to | OPEN: watch and listen on real hardware |
+| 50 | The pasted brief for this task was cut off at "Verify: npm run build; default smoke (zero"; verification followed the previous tasks' pattern | OPEN: tell me if more checks were intended |
+
+## Waterfall (branch `feat/waterfall`, Claude Code, 2026-11-12, from `d1cb824` / v1.4)
+
+Verified with Chrome headless + SwiftShader against `vite preview`. Screenshots: `reports/screens/waterfall-*.png`.
+
+| Check | Result |
+|---|---|
+| Build | VERIFIED: exit 0. JS 810.2 → 818.0 kB, gzip 216.2 → 219.0 kB (+2.8 kB) |
+| Default smoke (`CG_URL=…?ui=0&audio=0`) | VERIFIED: exit 0, no console, shader or WebGL errors |
+| Interact + critters + quality + Story smoke (`CG_M3_INTERACT=1 CG_M3_STORY=1 CG_T2_03=1 CG_T2_06=1 CG_SMOKE_PATIENCE=4`) | VERIFIED: exit 0, no errors, no off-origin requests. Story 96.67 s; chapters 0.05 / 18.45 / 36.45 / 59.00 s (unchanged); Tiko in frame 100 %; roof check 0 |
+| Draw calls / triangles (start camera, 1366×768, full quality) | Restored 159 calls, 98,996 triangles; frozen 158 calls (budget 165). Low quality restored 159 / 68,966 |
+| Stream | VERIFIED visually: `waterfall-02-stream.png` (water with flowing highlights, bed, bank rocks, no grass in the channel), `waterfall-01-restored-wide.png` (visible from the overview), frozen pale ice in `waterfall-06-frozen-wide.png` |
+| Fall | VERIFIED visually: `waterfall-05-side.png` (arc, streaks, foam at the lip, frays and fades out), frozen ice with 7 icicles in `waterfall-03-frozen-icicles.png` |
+| Spray, mist, rainbow | VERIFIED: spray hidden when frozen (`particles.visible` false), shown when restored; faint rainbow arc in `waterfall-04-rainbow-mist.png` (test camera below the rim). Not visible from the start camera (issue 47) |
+| Story pause | VERIFIED (`?mode=story`, thaw forced to 1): flow clock advanced 0.15 in 1 s while playing, 0 while paused (`uTime` delta 0), 0.15 in 1 s after resume |
+| Sound | VERIFIED by measurement (headless, `--mute-audio`): waterfall `PositionalAudio` (ref 6, rolloff 1.2) on the fall; effects-bus peak 0.30 at 5 m, 0.022 at 45 m; 0 when frozen. Mute and Story pause act on the master it feeds (verified for the engine on `feat/audio`, not re-run here). Nobody has listened to it |
+| Not verified | Real-GPU frame rate; motion in real time; listening; Firefox; `CG_M2_ACTION` smoke variants |
 
 ## Audio (branch `feat/audio`, Claude Code, 2026-11-11, from `58d6c0f` / v1.3)
 
