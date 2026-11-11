@@ -1,0 +1,955 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Clockwork Garden — Final Report</title>
+<link rel="stylesheet" href="report.css">
+</head>
+<body>
+
+<!-- ============================== TITLE PAGE ============================== -->
+<section class="title-page">
+  <p class="kicker">Computer Graphics · Final project report</p>
+  <h1>The Clockwork Garden</h1>
+  <p class="subtitle">A browser 3D animated story world</p>
+  <img src="img/03-restored-overview.jpg" alt="The fully restored floating garden from the start camera">
+  <dl>
+    <dt>Name</dt><dd>Anuruddha Saha</dd>
+    <dt>Student ID</dt><dd>________</dd>
+    <dt>Course</dt><dd>________ (Computer Graphics)</dd>
+    <dt>Instructor</dt><dd>________</dd>
+    <dt>Date</dt><dd>12 November 2026</dd>
+    <dt>Live URL</dt><dd>https://clockwork-garden.pages.dev/</dd>
+    <dt>Repository</dt><dd>github.com/rwodh/clockwork-garden (source tag <code>v1.5</code>)</dd>
+  </dl>
+  <p class="foot">Cover: the fully restored garden after the finale, captured from the running application (headless Chrome, 2560×1440, full quality).
+  All screenshots in this report are unedited frames of the application at tag <code>v1.5</code>.</p>
+</section>
+
+<!-- ============================== ABSTRACT ============================== -->
+<h2>Abstract</h2>
+<div class="abstract"><p>
+<em>The Clockwork Garden</em> is a short, wordless real-time 3D story that runs in any WebGL 2 browser. A small robot,
+Tiko, restores a frozen floating garden by repairing a windmill, a fountain and a greenhouse; each repair sends a wave of
+colour across the grey island, and the third triggers a finale that wakes the whole sky. One world supports three modes —
+a scripted <em>Story</em> with a camera director, a free <em>Explore</em> mode and a click-driven <em>Interact</em> mode — and
+Story and Interact call the same <code>repair(id)</code> action. Apart from the CC0 robot model, every mesh, texture,
+shader, animation and sound is generated in code: hierarchical machines with derived gear ratios, a recursively branched
+tree, a potential-flow wind field that drives vertex-shader vegetation and advected pollen, GPU particles, a projectile-arc
+waterfall, procedural clouds and synthesised audio. The application is plain JavaScript on three.js 0.187 with GLSL
+injected into built-in materials. This report describes the design, each graphics technique, how it was verified,
+measured results, and its limitations.
+</p></div>
+
+<!-- ============================== 1 INTRODUCTION ============================== -->
+<h2>1 Introduction</h2>
+<p><strong>Motivation.</strong> Real-time graphics techniques are easiest to understand when they are visible and have a
+purpose. The project therefore builds a small story in which each technique does a job: cel shading gives the
+illustrated look, a per-pixel mask turns the world from grey to colour, wind moves the grass, water flows, particles
+spray and the camera follows authored rails. The deliverable is a static website, so it can be shown on any laptop
+without a server or installation.</p>
+<p><strong>The story.</strong> The garden floats above a sea of clouds, frozen in grey. Tiko sits alone in the
+middle (Chapter I, <em>The Frozen Garden</em>), stands up, shakes his head and walks to the windmill. He repairs it with
+two punches, its gears and sails start, and colour spreads from its base (II, <em>The Windmill</em>). The fountain follows:
+spray, a rising water level, an overflow ring and a second wave (III, <em>The Fountain</em>). The greenhouse lamp warms,
+its door and vent open and its flowers grow (IV, <em>The Greenhouse</em>); the finale wave crosses the whole island, the
+sky clears, birds appear, Tiko dances and the closing card reads “The garden remembers.”</p>
+<p><strong>Three modes, one world.</strong> <em>Story</em> plays the four chapters without input (96.6 s measured) and
+hands the camera to <em>Explore</em> without a jump. <em>Explore</em> is a bounded orbit camera. <em>Interact</em> lets the
+user click the machines in any order. Story and Interact both call the single action <code>repair(id)</code>, so there
+is one implementation of every repair, wave and finale.</p>
+<p><strong>What is new since the presentation build (v1.0).</strong> A procedural Heart Tree (v1.2); a wind field based
+on potential flow that drives grass, crowns, the tree, its shadow and 300 pollen particles, plus a new sky with sun, fbm
+clouds, distant islands and birds (v1.3); fully procedural, state-driven music and positional sound (v1.4); and a
+waterfall rebuilt from physics: stream, projectile-arc fall, spray, mist and a rainbow (v1.5).</p>
+
+<!-- ============================== 2 OBJECTIVES ============================== -->
+<h2>2 Objectives</h2>
+<p>The objectives are taken from the locked specification (<code>SPEC.md</code> v1.0) and the approved changes in
+<code>DECISIONS.md</code>. Each is checkable; Section 7 reports the result.</p>
+<ol>
+  <li><strong>Restoration effect.</strong> A grey-to-colour wave computed per fragment from three machine centres (radius
+  9.5 m each) and one finale centre (radius 40 m), with a bright moving front.</li>
+  <li><strong>One world, three modes.</strong> Story, Explore and Interact share one state object and one
+  <code>repair(id)</code>; Story plays all four chapters without input in 90–130 s and ends in Explore (A-07); clicking
+  the machines in the order 2, 0, 1 works and the finale runs exactly once (A-06).</li>
+  <li><strong>Hierarchical, procedural modelling with derived motion.</strong> Gear B turns opposite to A at half its speed,
+  C opposite to B at three times B's speed, computed from tooth counts (A-05).</li>
+  <li><strong>Custom shading on <code>WebGLRenderer</code>.</strong> Toon lighting with injected GLSL; custom shaders for
+  water, waterfall, sky, clouds, birds and particles; no post-processing.</li>
+  <li><strong>Procedural content.</strong> Exactly one external asset (the CC0 robot); all other geometry, textures and
+  audio generated in code.</li>
+  <li><strong>Performance budget.</strong> ≤ 165 draw calls (raised from 150 by the owner), ≤ 400 k triangles, JS ≤ 1.2 MB
+  before gzip, first load ≤ 3 MB; target ≥ 50 fps at 1366×768 on an integrated-GPU laptop (SPEC §12).</li>
+  <li><strong>Robust static delivery.</strong> No runtime request outside the site's origin (A-13); zero page, console,
+  shader or WebGL errors (A-02).</li>
+  <li><strong>Testability.</strong> Every acceptance test can be run automatically through <code>window.__cg</code> hooks
+  and URL parameters.</li>
+</ol>
+
+<!-- ============================== 3 BACKGROUND ============================== -->
+<h2>3 Background</h2>
+<p><strong>Real-time pipeline.</strong> WebGL 2 exposes the programmable GPU pipeline: a vertex shader transforms each
+vertex to clip space, the rasteriser interpolates its outputs across triangles, and a fragment shader computes each pixel's
+colour [1, 2]. three.js adds a scene graph, cameras, lights, materials, loaders and an animation system [3].</p>
+<p><strong>Scene graphs and hierarchical modelling.</strong> Objects are nodes whose world transform is the product of
+the transforms on the path from the root, <span class="mono">M<sub>world</sub> = M<sub>parent</sub> · M<sub>local</sub></span>;
+rotating a hub therefore rotates every sail attached to it [1].</p>
+<p><strong>Procedural geometry.</strong> Surfaces of revolution (lathe), extrusions of 2-D outlines and tubes swept along
+splines are classic constructive methods [1]. Weber and Penn's recursive, parameterised branching is the standard
+reference for procedural trees [4].</p>
+<p><strong>Non-photorealistic shading.</strong> Cel shading quantises the diffuse term <span class="mono">N·L</span>
+into a few flat bands via a one-dimensional lookup texture [5].</p>
+<p><strong>Noise.</strong> Gradient and value noise [6, 7] summed over octaves (fractal Brownian motion) give natural
+irregularity for clouds, water streaks and edges [8].</p>
+<p><strong>Particles.</strong> Reeves introduced particle systems for fuzzy phenomena: many small primitives whose state
+follows simple rules [9]. When the motion has a closed form, the GPU can evaluate each particle from its age alone.</p>
+<p><strong>Vegetation animation.</strong> Games bend grass and trees in the vertex shader with a stiffness that grows
+with height above the root [10].</p>
+<p><strong>Ideal flow.</strong> In potential flow a uniform stream plus a doublet is the exact flow round a cylinder; a
+conformal (Joukowski) map turns it into flow round an ellipse [11].</p>
+<p><strong>Splines and easing.</strong> Catmull–Rom splines interpolate their control points with C¹ continuity [12];
+easing curves reshape linear time so motion starts and stops smoothly.</p>
+<p><strong>Shadow mapping.</strong> Williams' method renders depth from the light and compares each pixel's light-space
+depth with it; a bias avoids self-shadowing “acne” [13].</p>
+<p><strong>Character animation.</strong> Skeletal animation deforms a mesh by weighted bone transforms (linear blend
+skinning); blend shapes (morph targets) interpolate stored vertex positions for the face [3, 14].</p>
+<p><strong>Rainbows and audio.</strong> A primary rainbow is seen about 42° from the anti-solar point [15]. The Web
+Audio API provides oscillators, filters, convolution and HRTF panning in the browser [16].</p>
+
+<!-- ============================== 4 SYSTEM DESIGN ============================== -->
+<h2>4 System design</h2>
+<p>The application is about 5,200 lines of JavaScript (GLSL included as strings) in 33 modules under <code>src/</code>,
+built by Vite into one static bundle. <a class="fref" href="#f-arch"></a> shows the architecture.</p>
+
+<figure id="f-arch">
+<svg viewBox="0 0 760 452" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Architecture diagram">
+  <defs>
+    <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#3c4b52"/></marker>
+  </defs>
+  <style>
+    .b { fill: #f6f8f8; stroke: #8fa0a7; stroke-width: 1.1; rx: 6; }
+    .k { fill: #e3f0ec; stroke: #2f6f62; stroke-width: 1.4; }
+    .g { fill: #fbf3e4; stroke: #b98a3c; stroke-width: 1.1; }
+    .t { font-size: 12.5px; font-weight: 700; fill: #1d2327; }
+    .s { font-size: 11px; fill: #34424a; }
+    .f { font-size: 10px; fill: #60707a; font-family: Consolas, monospace; }
+    .a { stroke: #3c4b52; stroke-width: 1.4; fill: none; marker-end: url(#ah); }
+    .al { font-size: 10.5px; fill: #2f6f62; font-style: italic; }
+  </style>
+  <!-- inputs -->
+  <rect class="b" x="8" y="10" width="170" height="70" rx="6"/>
+  <text class="t" x="18" y="30">UI overlay + keys</text>
+  <text class="s" x="18" y="47">mode bar, Begin, pause,</text>
+  <text class="s" x="18" y="61">chapter dots, Reset, mute</text>
+  <text class="f" x="18" y="74">ui/ui.js · main.js</text>
+
+  <rect class="b" x="8" y="96" width="170" height="70" rx="6"/>
+  <text class="t" x="18" y="116">Story timeline</text>
+  <text class="s" x="18" y="133">4 chapters of awaited cues:</text>
+  <text class="s" x="18" y="147">shots, clips, repair(id)</text>
+  <text class="f" x="18" y="160">story/script.js</text>
+
+  <rect class="b" x="8" y="182" width="170" height="70" rx="6"/>
+  <text class="t" x="18" y="202">Interact picking</text>
+  <text class="s" x="18" y="219">Raycaster, hover, click</text>
+  <text class="s" x="18" y="233">(&lt; 5 px move = click)</text>
+  <text class="f" x="18" y="246">interact/picking.js</text>
+
+  <!-- actions + state -->
+  <rect class="k" x="222" y="10" width="208" height="112" rx="6"/>
+  <text class="t" x="232" y="30">actions.js (only writer)</text>
+  <text class="s" x="232" y="48">repair(id): walk → face → 2 punches</text>
+  <text class="s" x="232" y="62">→ (fountain phases) → wave tweens</text>
+  <text class="s" x="232" y="76">→ thumbs-up; 3rd repair → finale()</text>
+  <text class="s" x="232" y="94">finale(), resetWorld(), setMode()</text>
+  <text class="f" x="232" y="112">core/actions.js · core/tween.js</text>
+
+  <rect class="k" x="222" y="140" width="208" height="112" rx="6"/>
+  <text class="t" x="232" y="160">state.js (single state)</text>
+  <text class="s" x="232" y="178">mode, repaired[3], busy, finaleDone</text>
+  <text class="s" x="232" y="192">waveRadius[4], waveGlow[4]</text>
+  <text class="s" x="232" y="206">life[3], storyPlaying, chapter</text>
+  <text class="s" x="232" y="220">fountain {phase, level, spray…}</text>
+  <text class="f" x="232" y="242">core/state.js</text>
+
+  <path class="a" d="M178,131 C200,131 200,70 220,70"/>
+  <path class="a" d="M178,217 C205,217 200,90 220,88"/>
+  <text class="al" x="182" y="104" transform="rotate(-62 190 104)">repair(id)</text>
+  <path class="a" d="M178,45 L220,45"/>
+  <path class="a" d="M326,122 L326,138"/>
+  <text class="al" x="332" y="134">tweened writes</text>
+
+  <!-- render loop -->
+  <rect class="g" x="470" y="10" width="282" height="242" rx="6"/>
+  <text class="t" x="480" y="30">Render loop (main.js, core/loop.js)</text>
+  <text class="s" x="480" y="49">requestAnimationFrame → dt = min(Δt, 0.05 s)</text>
+  <text class="s" x="480" y="64">sceneDt = 0 while Story is paused</text>
+  <text class="s" x="480" y="83">1  updateTweens(sceneDt) · story.update</text>
+  <text class="s" x="480" y="98">2  Tiko mixer · machines (gears, sails)</text>
+  <text class="s" x="480" y="113">3  particles · pollen advection · sky</text>
+  <text class="s" x="480" y="128">4  audio (reads state) · waterfall</text>
+  <text class="s" x="480" y="143">5  camera: director (Story) | orbit</text>
+  <text class="s" x="480" y="158">6  updateGardenUniforms(sceneTime, state)</text>
+  <text class="s" x="480" y="173">7  start-screen preview · quality monitor</text>
+  <text class="s" x="480" y="192">8  renderer.render(scene, camera)</text>
+  <text class="s" x="480" y="212">adaptive quality: avg frame &gt; 24 ms for 3 s</text>
+  <text class="s" x="480" y="226">→ pixel ratio 1, 2,500 blades, ½ pollen,</text>
+  <text class="s" x="480" y="240">½ clouds, ½ spray (?quality= locks it)</text>
+  <path class="a" d="M430,196 L468,196"/>
+  <text class="al" x="433" y="190">read</text>
+
+  <!-- bottom: scene graph + gfx + audio + debug -->
+  <rect class="b" x="8" y="290" width="236" height="152" rx="6"/>
+  <text class="t" x="18" y="310">Scene graph (world/, actors/)</text>
+  <text class="s" x="18" y="328">island · vegetation (instanced)</text>
+  <text class="s" x="18" y="343">machines: windmill → hub → sails;</text>
+  <text class="s" x="18" y="358">gears; fountain; greenhouse</text>
+  <text class="s" x="18" y="373">heartTree · waterfall + stream</text>
+  <text class="s" x="18" y="388">critters (flower, bird, lantern)</text>
+  <text class="s" x="18" y="403">Tiko (GLB, skinned + morphs)</text>
+  <text class="s" x="18" y="418">sky: dome, clouds, islands, birds</text>
+  <text class="f" x="18" y="434">one THREE.Scene, 158–159 draws</text>
+
+  <rect class="b" x="258" y="290" width="236" height="152" rx="6"/>
+  <text class="t" x="268" y="310">GPU programs (gfx/)</text>
+  <text class="s" x="268" y="328">gardenMaterial: MeshToonMaterial +</text>
+  <text class="s" x="268" y="343">onBeforeCompile (wave mask, wind,</text>
+  <text class="s" x="268" y="358">bloom) · toonRamp (4 bands)</text>
+  <text class="s" x="268" y="373">water, waterfall, sky, clouds, birds:</text>
+  <text class="s" x="268" y="388">ShaderMaterial · particles: Points</text>
+  <text class="s" x="268" y="403">windField: 64×64 RGBA texture</text>
+  <text class="s" x="268" y="418">shared uniforms: uTime, uWave…</text>
+  <text class="f" x="268" y="434">all end in colorspace_fragment</text>
+
+  <rect class="b" x="508" y="290" width="244" height="70" rx="6"/>
+  <text class="t" x="518" y="310">Audio (audio/)</text>
+  <text class="s" x="518" y="327">Web Audio synthesis; music, ambience,</text>
+  <text class="s" x="518" y="341">effects buses; PositionalAudio on machines</text>
+  <text class="f" x="518" y="355">engine · music · ambience · sfx · dsp</text>
+
+  <rect class="b" x="508" y="372" width="244" height="70" rx="6"/>
+  <text class="t" x="518" y="392">Test hooks (ui/debug.js)</text>
+  <text class="s" x="518" y="409">window.__cg: state, actions, info(),</text>
+  <text class="s" x="518" y="423">story, wind, sky, audio… + URL params</text>
+  <text class="f" x="518" y="437">← scripts/smoke.mjs, shot.mjs (CDP)</text>
+
+  <path class="a" d="M560,252 L560,288"/>
+  <path class="a" d="M520,252 C520,272 400,268 380,288"/>
+  <path class="a" d="M500,252 C480,275 160,265 130,288"/>
+  <text class="al" x="566" y="274">update(dt)</text>
+  <text class="al" x="262" y="276">uniforms</text>
+</svg>
+<figcaption>Architecture. Inputs (left) never change the world directly: they call actions, and <code>actions.js</code>
+is the only module that writes the shared <code>state</code>. The render loop reads that state every frame, pushes it into
+shader uniforms and updates the scene graph. Story and Interact reach the same <code>repair(id)</code>.</figcaption>
+</figure>
+
+<p><strong>Single state, one writer.</strong> <code>core/state.js</code> holds one plain object (mode, which machines are
+repaired, four wave radii and glows, three machine <code>life</code> values in 0–1, the fountain phase, the Story flags).
+Only <code>core/actions.js</code> changes it, and all of its animation is a tween of a state field on the scene clock.
+Rendering code reads the state; it never owns game logic. This is what makes the three modes consistent and the world
+reproducible from a URL such as <code>?repaired=101</code>.</p>
+<p><strong><code>repair(id)</code> shared by Story and Interact.</strong> <code>repair(id)</code> refuses a repaired or busy
+machine, then walks Tiko to the machine's work spot, turns him to face it, plays two punches with sparks (for the fountain:
+spray, fill and overflow), marks the machine repaired, tweens the wave radius to 9.5 m over 3.5 s and <code>life</code> to 1
+over 2.5 s, and plays a thumbs-up. After the third repair it runs <code>finale()</code> (radius 40 m, sky restore, birds).
+The Story script awaits <code>repair(id)</code> while camera shots run alongside it; Interact calls it from a click.
+Reset cancels every tween and bumps a generation counter so any in-flight repair stops cleanly.</p>
+<p><strong>Modes.</strong> Story owns the camera through the director; Explore uses <code>OrbitControls</code> limited to
+distance 6–42 m, polar angle ≤ 1.45 rad and a target within 10 m of the centre; Interact uses the same orbit camera plus
+picking. On a Story → Explore switch the orbit target is copied from the director's look-at point, so the camera does not
+move (measured hand-over delta 1.8·10⁻¹⁵ m). Pausing Story sets the scene clock to zero: tweens, Tiko, wind, water,
+pollen, clouds and birds all stop.</p>
+<p><strong>Hooks and URL parameters.</strong> <code>window.__cg</code> exposes the state, the actions, render statistics
+(<code>info()</code>: draw calls, triangles, fps, pixel ratio), the error log and per-feature hooks (story, wind, pollen,
+sky, waterfall, audio, fountain). URL parameters set the mode, pre-apply repairs, skip the start screen, hide the UI, place
+the camera, lock the quality, show wind arrows or disable audio (full list in Appendix A). The test scripts use only these
+public hooks.</p>
+
+<!-- ============================== 5 IMPLEMENTATION ============================== -->
+<h2>5 Implementation</h2>
+<p>Each subsection states what the technique does, how it works (formula or GLSL line), where it lives and shows it in a
+figure. Paths are relative to <code>src/</code>.</p>
+
+<section class="tech">
+<h3>5.1 Scene graph and hierarchical modelling</h3>
+<figure class="right" id="f-gears"><img src="img/14-windmill-gears.jpg" alt="Windmill gear train close-up">
+<figcaption>Gear train at the windmill base: 12, 24 and 8 teeth, procedurally extruded, turning at derived speeds.</figcaption></figure>
+<p><strong>What.</strong> The windmill is a hierarchy: tower → cap → hub → four sail groups, plus a gear group at its base.
+The greenhouse door and roof vent are groups whose origin sits on the hinge, so a single rotation swings them.</p>
+<p><strong>How.</strong> Each sail arm is rotated by <span class="mono">i·90°</span> inside the hub; the hub's rotation
+about its axis drives all four. Meshing gears reverse direction and their angular speed is inversely proportional to the
+tooth count, so only the input speed is set; the others are derived:</p>
+<span class="formula">ω_A = 2.2 · life[0]   ω_B = −ω_A · 12/24   ω_C = −ω_B · 24/8</span>
+<p>The smoke test reads the speeds <span class="mono">[2.2, −1.1, 3.3]</span> rad/s at full life (A-05). Static parts of
+each machine are merged per material to save draw calls.</p>
+<p class="file">world/machines.js — createMachines, update, mergeStaticMeshes</p>
+</section>
+
+<section class="tech">
+<h3>5.2 Procedural geometry: lathe, extrusion and tubes</h3>
+<figure class="right" id="f-procgeo">
+<svg viewBox="0 0 400 200" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Gear outline and lathe profile">
+  <g id="gear-plot" transform="translate(100 100)"></g>
+  <text x="100" y="196" text-anchor="middle" font-size="12" fill="#34424a">gearShape(0.54, 24) → Extrude</text>
+  <g transform="translate(230 20)">
+    <line x1="0" y1="0" x2="0" y2="160" stroke="#9aa7ad" stroke-dasharray="4 3"/>
+    <text x="4" y="12" font-size="11" fill="#60707a">y axis</text>
+    <polyline id="lathe-plot" fill="#f3e9d6" stroke="#8a6b3c" stroke-width="2"/>
+  </g>
+  <text x="310" y="196" text-anchor="middle" font-size="12" fill="#34424a">basin profile → Lathe(32)</text>
+</svg>
+<figcaption>Two 2-D inputs drawn from the code's own numbers: the 24-tooth gear outline (root 0.82 r, tip r) and the
+fountain basin profile that <code>LatheGeometry</code> revolves 32 times about the y axis.</figcaption></figure>
+<p><strong>What.</strong> Almost every shape is generated: gears are extruded tooth outlines, the fountain basin is a
+surface of revolution, paths are tubes swept along splines, the stream is a ribbon swept along a spline, tree crowns are
+merged icospheres and each distant island merges seven primitives into one mesh.</p>
+<p><strong>How.</strong> A gear outline is built in polar coordinates, six points per tooth between root radius
+<span class="mono">0.82 r</span> and tip radius <span class="mono">r</span>, then extruded:</p>
+<span class="formula">p = (r cos a, r sin a)
+a = (tooth + f)·2π/teeth
+f = 0, .16, .25, .75, .84, 1
+ExtrudeGeometry(shape, {depth: 0.14})
+LatheGeometry(profile, 32)
+TubeGeometry(CatmullRomCurve3(…))</span>
+<p class="file">world/machines.js — gearShape, fountain profile · world/island.js — paths · world/vegetation.js · gfx/sky.js — mini-islands</p>
+</section>
+
+<section class="tech">
+<h3>5.3 Toon shading and shader injection</h3>
+<figure class="right" id="f-toon">
+<svg viewBox="0 0 400 170" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Toon ramp">
+  <g transform="translate(46 14)">
+    <rect x="0" y="0" width="330" height="120" fill="#fbfcfc" stroke="#c9d1d6"/>
+    <line x1="0" y1="120" x2="330" y2="0" stroke="#b4c0c5" stroke-dasharray="5 4"/>
+    <polyline fill="none" stroke="#2f6f62" stroke-width="3" points="0,89.9 82.5,89.9 82.5,65.4 165,65.4 165,36.3 247.5,36.3 247.5,0 330,0"/>
+    <text x="165" y="146" text-anchor="middle" font-size="12" fill="#34424a">diffuse irradiance (N·L, 0 → 1)</text>
+    <text x="-34" y="64" font-size="12" fill="#34424a" transform="rotate(-90 -34 64)">brightness</text>
+    <g font-size="11" fill="#60707a"><text x="40" y="84" text-anchor="middle">64</text><text x="123" y="60" text-anchor="middle">116</text><text x="206" y="31" text-anchor="middle">178</text><text x="289" y="14" text-anchor="middle">255</text></g>
+    <rect x="0" y="126" width="82.5" height="6" fill="#404040"/><rect x="82.5" y="126" width="82.5" height="6" fill="#747474"/><rect x="165" y="126" width="82.5" height="6" fill="#b2b2b2"/><rect x="247.5" y="126" width="82.5" height="6" fill="#ffffff" stroke="#c9d1d6"/>
+  </g>
+</svg>
+<figcaption>The 4×1 gradient map: nearest-neighbour lookup snaps smooth diffuse light (dashed) into four flat bands.</figcaption></figure>
+<p><strong>What.</strong> All garden surfaces share one material family: a <code>MeshToonMaterial</code> whose diffuse term
+is quantised by a 4-texel <code>DataTexture</code> (values 64, 116, 178, 255, <code>NearestFilter</code>).</p>
+<p><strong>How.</strong> Instead of writing a full shader, <code>onBeforeCompile</code> splices GLSL into three.js's own
+shader at named <code>#include</code> points, so lights, shadows and fog keep working. The vertex stage adds a world
+position varying and the wind; the fragment stage applies the restoration mask just before output:</p>
+<span class="formula">shader.fragmentShader = shader.fragmentShader.replace('#include &lt;opaque_fragment&gt;', gardenFragment + …)</span>
+<p><code>defines</code> (<code>GARDEN_SWAY</code>, <code>GARDEN_BLOOM</code>, <code>GARDEN_WIND_SOFT</code>, …) select
+variants and <code>customProgramCacheKey</code> keeps one compiled program per variant.</p>
+<p class="file">gfx/toonRamp.js — makeToonRamp · gfx/gardenMaterial.js — makeGardenMaterial, injectGardenShader</p>
+</section>
+
+<section class="tech">
+<h3>5.4 The restoration-wave mask</h3>
+<figure class="right" id="f-wave"><img src="img/22-wave-windmill.jpg" alt="Windmill restoration wave spreading">
+<figcaption>The windmill's wave at radius ≈ 5.5 m, frozen mid-repair: colour inside, grey outside, the bright rim at <span class="mono">d = R</span>.</figcaption></figure>
+<p><strong>What.</strong> The signature effect: colour spreads from a repaired machine as an expanding ring with a glowing
+front, while everything outside stays grey and still.</p>
+<p><strong>How.</strong> For every fragment the injected code measures its ground distance <span class="mono">d</span>
+to each of four wave centres (three machines and the island centre for the finale) and takes the maximum mask. The frozen
+colour keeps the lit shading by reducing it to luminance with a cool tint:</p>
+<span class="formula">mask = 1 − smoothstep(R − 1.5, R, d)
+rim  = glow · (1 − smoothstep(0, 0.55, |d − R|))
+lum  = dot(rgb, (0.2126, 0.7152, 0.0722));  frozen = mix(vec3(lum), lum·(0.78, 0.84, 0.95), 0.6)
+rgb  = mix(frozen, rgb, mask) + rimColour · rim</span>
+<p>Computing it per fragment from an interpolated world position keeps the front sharp even on the few large triangles of
+the island floor; per-vertex values would smear across them. <code>R</code> and <code>glow</code> are uniforms tweened by
+<code>repair(id)</code>.</p>
+<p class="file">gfx/gardenMaterial.js (fragment) · core/actions.js — repair, finale</p>
+</section>
+
+<section class="tech">
+<h3>5.5 Instanced grass</h3>
+<figure class="right" id="f-grass"><img src="img/07-story-ch3-fountain.jpg" alt="Chapter III fountain wave crossing the grass">
+<figcaption>Chapter III: the fountain's wave crossing 5,000 instanced blades; restored blades lean in the wind, grey ones stay still.</figcaption></figure>
+<p><strong>What.</strong> 5,000 grass blades (2,500 in low quality), the tree trunks and crowns, rim rocks, distant
+islands and birds are each one <code>InstancedMesh</code>: one geometry, one matrix per copy, one draw call.</p>
+<p><strong>How.</strong> Blades are placed by rejection sampling (not on paths, in the stream channel or under machines),
+with random rotation and height. The vertex shader multiplies by <code>instanceMatrix</code>. Because the wind offset
+is computed in world space but applied before the instance transform, it is mapped back into each instance's frame:</p>
+<span class="formula">local_i = dot(M_i, v) / dot(M_i, M_i)        (M_i = i-th column of instanceMatrix)</span>
+<p>The adaptive-quality monitor halves the instance count at run time by changing <code>grass.count</code>, without
+rebuilding anything.</p>
+<p class="file">world/vegetation.js — createVegetation, setGrassCount · gfx/gardenMaterial.js — gardenToLocal</p>
+</section>
+
+<section class="tech">
+<h3>5.6 The procedural Heart Tree</h3>
+<figure class="pair" id="f-tree">
+  <img src="img/10-heart-tree-frozen.jpg" alt="Heart Tree frozen">
+  <img src="img/11-heart-tree-restored.jpg" alt="Heart Tree restored">
+  <figcaption>The Heart Tree, frozen (left) and restored (right), from the same camera: 1,300 alpha-tested leaf cards on a
+  recursively branched, tapered-tube skeleton (its shadow is shown in <a class="fref" href="#f-shadow"></a>).</figcaption>
+</figure>
+<p><strong>Recursive branching.</strong> A seeded random generator (seed 1337) grows three levels: a 3.4 m trunk (radius
+0.30 → 0.12 m with a flared base), six limbs placed by the golden angle (137.5°) and 3–4 twigs per limb. Each branch is a
+<code>CatmullRomCurve3</code> through four points with sideways wobble and an upward bend toward the tip.</p>
+<p><strong>Tapered sweeps.</strong> A circle is swept along each curve with its radius interpolated from the base to the tip
+radius; all branches are merged into one mesh with a procedural, tileable bark texture drawn on a canvas.</p>
+<p><strong>Leaf cards.</strong> 1,300 quads in one <code>InstancedMesh</code> carry a canvas texture of 14 small leaves and
+use <code>alphaTest = 0.5</code>, so transparent texels are discarded rather than blended (no sorting needed). Leaves are
+scattered round the outer parts of limbs and twigs and kept inside a crown ellipsoid (radius 2.55 m).</p>
+<p><strong>Canopy normals and translucency.</strong> Flat cards would shade like confetti, so the vertex shader bends each
+card's normal toward the direction from the crown centre; the crown then shades as one volume. The fragment shader adds a
+crown gradient (sunward and upper leaves lighter) and a warm glow when the sun is behind a leaf:</p>
+<span class="formula">behind = pow(max(dot(−toCam, sunDir), 0), 2.5);  light += albedo · (1, .92, .45) · behind · 0.55</span>
+<p><strong>Alpha-tested, swaying shadows.</strong> Bark and leaves have a <code>customDepthMaterial</code> with the same
+wind code and, for leaves, the same texture and alpha test, so the shadow has leaf-shaped holes and moves with the tree.</p>
+<p class="file">world/heartTree.js — createHeartTree, taperedTube, makeLeafTexture, heartTreeSway · gfx/gardenMaterial.js — makeGardenDepthMaterial</p>
+</section>
+
+<section class="tech">
+<h3>5.7 Wind field and vertex-shader wind</h3>
+<figure class="right" id="f-wind"><img src="img/12-wind-debug.jpg" alt="Wind field debug arrows">
+<figcaption><code>?wind=1</code>: the baked field, colour = speed (blue slow, red fast). Flow splits round the windmill,
+fountain, greenhouse and tree and slows in their wakes.</figcaption></figure>
+<p><strong>What.</strong> Wind is a spatial field, not a sine of position. It is computed once at load into a 64×64
+RGBA8 texture (velocity, turbulence, shelter) that both shaders and JavaScript sample.</p>
+<p><strong>How.</strong> A uniform wind <span class="mono">U = (1, 0.35)</span> plus a doublet per obstacle gives the
+ideal flow round a cylinder (windmill r 1.3 m, fountain 1.9 m, tree trunk 0.4 m); the greenhouse is an ellipse
+(3.25 × 2.34 m) solved with a Joukowski map:</p>
+<span class="formula">v = U + (a²/r²)·(U − 2(U·r̂) r̂)               (cylinder, outside r = a)
+u − iv = (e^(−iα) − R² e^(iα)/ζ²) / (1 − c²/ζ²),  z = ζ + c²/ζ   (ellipse)</span>
+<p>Potential flow cannot separate, so a wake three obstacle-widths long is painted on top (speed × 0.4, high
+turbulence); the rim runs 1.3× faster and the canopy 0.7×. Measured samples: open meadow 0.75, greenhouse side 1.51,
+greenhouse wake 0.37, island mean 1.00, maximum 1.60. A travelling gust
+<span class="mono">0.35 + 0.65·mix(wave, noise, 0.4)</span> modulates it in time.</p>
+<p><strong>In the vertex shader</strong> each blade top moves along the local wind, growing with height squared and
+multiplied by the restoration mask, so grey grass is still:</p>
+<span class="formula">offset = dir · speed · gust · (0.55 + 0.45·ripple) · h² · uSway · 2.2 · mask</span>
+<p>Frame differencing over 1.5 s: 8.1 % of pixels change in a restored view, 0.25 % in the frozen one.</p>
+<p class="file">gfx/windField.js — createWindField, obstaclePerturbation, wakeStrength, windGust · gfx/gardenMaterial.js</p>
+</section>
+
+<section class="tech">
+<h3>5.8 Pollen advection</h3>
+<figure class="right" id="f-pollen"><img src="img/13-pollen-greenhouse.jpg" alt="Pollen drifting around the greenhouse">
+<figcaption>Pollen (small bright points) drifting past the greenhouse and the stream in the restored garden.</figcaption></figure>
+<p><strong>What.</strong> 300 glowing pollen points (150 in low quality) drift through the garden, stream round the
+greenhouse and swirl in its wake. Unlike the sparks, their path has no closed form.</p>
+<p><strong>How.</strong> Each frame, on the CPU, every point samples the field bilinearly where it is and takes one
+explicit Euler step; turbulence adds a rotating velocity that forms eddies. Points that leave a 16 m circle respawn
+up-wind. The new positions are uploaded as one <code>Points</code> buffer (one draw call), and points are shown only
+inside restored areas.</p>
+<span class="formula">p ← p + (v(p) · gust + turb · 0.9 · (cos θ, sin θ)) · 1.7 · dt,   θ = t · spin + seed</span>
+<p>In a 40-second simulation of all points, the mean down-wind speed was 0.51 m/s in wakes against 1.24 m/s in free air,
+heights stayed within 0.3–6 m and 0.017 % of samples fell inside the greenhouse rectangle (its corners lie outside the
+ellipse used for the flow).</p>
+<p class="file">gfx/pollen.js — createPollen, update</p>
+</section>
+
+<section class="tech">
+<h3>5.9 Stateless GPU particles</h3>
+<figure class="right" id="f-spray"><img src="img/15-fountain-spray.jpg" alt="Fountain spray">
+<div class="crop" style="--w:300%;--x:-112%;--y:-40%"><img src="img/15-fountain-spray.jpg" alt=""></div>
+<figcaption>Restored fountain: the jet (cyan points) is a stateless GPU emitter; the water surface is a custom shader.
+Below: 3× crop of the same frame round the jet.</figcaption></figure>
+<p><strong>What.</strong> Repair sparks, the fountain jet, finale petals, flower-patch petals and the waterfall spray and
+mist are particle systems in the sense of Reeves [9].</p>
+<p><strong>How.</strong> No particle position is stored or updated. Each particle has a seed and a launch velocity; the
+vertex shader evaluates projectile motion from its age, so the CPU sends only a time uniform:</p>
+<span class="formula">p = origin + v·t + ½·g·t²
+t = fract(uTime · rate + aSeed) · life      (continuous)      t = uTime − uBurstTime   (burst)</span>
+<p>Point size falls off with view depth (<span class="mono">gl_PointSize = uSize · 280 / −z_view</span>) and alpha fades with age. Because time
+is the scene clock, the spray stops when Story is paused.</p>
+<p class="file">gfx/particles.js — createEmitter, createFountainSpray, createRepairSparks, createPetalBurst</p>
+</section>
+
+<section class="tech">
+<h3>5.10 Water, stream and waterfall</h3>
+<figure class="pair" id="f-water">
+  <img src="img/17-waterfall-side.jpg" alt="Waterfall seen from the side">
+  <img src="img/18-stream.jpg" alt="Stream from the pond to the rim">
+  <figcaption>Left: the fall leaves the rim on a projectile arc, frays into strands and fades above the cloud sea; spray
+  drifts down-wind. Right: the stream swept along a spline from the pond to the lip, with flowing highlights.</figcaption>
+</figure>
+<p><strong>Pond and basin.</strong> A <code>ShaderMaterial</code> with vertex ripples; the fragment blends pale ice and
+blue water by the restoration mask, adds highlight bands from interfering sines and a view-angle (Fresnel-like) brightening:
+<span class="mono">highlight = pow(max(0, sin((u+v)·18 + ripple·2 + t·1.6)), 12)</span>, <span class="mono">f = 1 − |N·V|</span>.</p>
+<p><strong>Stream.</strong> A flat strip swept along a Catmull-Rom spline: the side vector is the tangent turned 90°
+on the ground, <span class="mono">side = (−t_z, 0, t_x)</span>; <span class="mono">v</span> runs in metres along the
+curve so highlights scroll with the flow. The same spline keeps grass and rocks out of the 1.3 m channel.</p>
+<p><strong>Fall.</strong> Water leaves the lip at 1.5 m/s and falls under <span class="mono">g = 9.8</span>; the ribbon
+(1.4 → 1.05 m wide, two sheets 0.16 m apart) is built along that path in equal steps of flight time, so rows spread out
+lower down where the water is faster:</p>
+<span class="formula">p(τ) = lip + out · 1.5τ − up · ½ · 9.8 · τ²
+streak = noise(u·9, (τ − uFlow)·7)·0.6 + noise(u·27, (τ − uFlow)·16)·0.4
+fade   = 1 − smoothstep(0.3, 0.95, depth + (noise − 0.5)·0.35)</span>
+<p>Sampling noise at <span class="mono">τ − flow clock</span> makes every streak move exactly with the water at its
+own speed: slow at the lip, fast and stretched below. Shifting the fade threshold by noise tears the bottom into ragged
+strands instead of a straight cut. When frozen, the flow clock stops, the colour is ice and seven icicles hang at the lip.</p>
+<figure class="right" id="f-rainbow"><img src="img/19-rainbow-explore.jpg" alt="Rainbow in the waterfall mist from Explore">
+<div class="crop" style="--w:300%;--x:-79%;--y:-200%"><img src="img/19-rainbow-explore.jpg" alt=""></div>
+<figcaption>A faint bow in the mist below the fall from a wide Explore view (camera (26, 18, 37)). Below: 3× crop.</figcaption></figure>
+<p><strong>Rainbow.</strong> For each mist fragment the shader rebuilds its world position, forms the view ray and
+measures its angle to the anti-solar direction; inside the band it tints violet (inner) to red (outer), weakly:
+<span class="mono">angle = acos(dot(ray, −sun))</span>, <span class="mono">k = (angle − 52°)/8°</span>.
+<strong>The angle is an artistic choice, not physics.</strong> A real primary bow lies 40–42° from the anti-solar point;
+with the sun 53° high that band falls below the views available from above the island, so the window was offset to
+52–60° to make a bow visible from normal Explore cameras. The spectral mapping is unchanged; steeper or closer views
+still show no bow.</p>
+<p class="file">gfx/water.js — makeWaterMaterial · world/streamPath.js · world/waterfall.js — fallPoint, fallRibbon, streamRibbon</p>
+</section>
+
+<section class="tech">
+<h3>5.11 Sky dome, sun, fbm clouds, distant islands and birds</h3>
+<figure class="right" id="f-sky"><img src="img/20-cloud-sea-birds.jpg" alt="Cloud sea, distant islands and birds">
+<figcaption>Looking out past the rim: the cloud sea, three hazy mini-islands and the instanced flock after the finale.</figcaption></figure>
+<p><strong>Dome and sun.</strong> An inside-out sphere (radius 180 m) is coloured by view-direction height; a restore value
+blends the overcast gradient into the warm one. The sun is not geometry: the same shader adds a disc and three glow lobes
+from the angle to the light, <span class="mono">glow = 0.6 d²²⁰ + 0.22 d²⁸ + 0.09 d⁵</span>, <span class="mono">d = dot(dir, sunDir)</span>.</p>
+<p><strong>Clouds.</strong> 32 quads in three layers (cloud sea below the island, mid-level, high), one draw call per layer.
+Each shape is fbm of a small noise texture times a round falloff, thresholded for soft ragged edges; tops are lit,
+undersides grey-blue, sun-facing edges get a warm rim:</p>
+<span class="formula">fbm = 0.5 n(p) + 0.3 n(2p) + 0.2 n(4p);  density = shape · (0.45 + fbm) − 0.3;  α = smoothstep(0, 0.25, density)</span>
+<p>Mid and high clouds are camera-facing billboards built from the view matrix's right and up axes; the cloud-sea sheets
+lie flat. Transparent quads are sorted far-to-near every frame (painter's algorithm) because they do not write depth.</p>
+<p><strong>Islands and birds.</strong> Three mini-islands (one instanced draw) fade toward the sky colour in their exact
+direction (<span class="mono">mix(c, sky(viewDir), clamp(0.3 + 0.003 d, 0, 0.62))</span>), which reads as aerial perspective.
+Twelve 7-triangle birds fly a closed Catmull-Rom loop in a V; the CPU places each bird, the vertex shader beats the wings
+by lifting vertices with their span position: <span class="mono">y += 0.9·(w(0.10 + 0.42 sin(9t+φ)) + w²·0.22 sin(9t+φ−1))</span>.</p>
+<p class="file">gfx/sky.js — createSky, makeNoiseTexture, updateClouds, updateBirds</p>
+</section>
+
+<section class="tech">
+<h3>5.12 Skeletal animation and morph targets</h3>
+<figure class="right" id="f-tiko"><img src="img/05-story-ch1-tiko.jpg" alt="Tiko in chapter I">
+<figcaption>Chapter I at 13.6 s of Story time: Tiko just after the half-speed <em>Standing</em> clip (12.5–13.3 s), cross-fading
+into <em>No</em>; the frozen garden keeps the <em>Sad</em> face morph on.</figcaption></figure>
+<p><strong>What.</strong> Tiko is the only imported asset: the CC0 <em>RobotExpressive</em> glTF with a skeleton,
+14 clips and three facial morph targets [17, 18].</p>
+<p><strong>How.</strong> An <code>AnimationMixer</code> samples bone keyframes; every clip change fades the old action out
+and the new one in over 0.3 s so poses never pop. The 0.42 s <em>Sitting</em> clip is clamped on its last frame (a held
+pose), <em>Standing</em> plays at half speed, and Tiko turns by quaternion slerp before walking. The chapter I walk runs at
+1.2 m/s, the Walking clip's measured stance-foot speed, to avoid foot sliding. The face blends morph weights toward a
+target: <em>Sad</em> 0.7 while frozen, a <em>Surprised</em> pulse when a wave starts, neutral after the finale.</p>
+<span class="formula">action.reset().fadeIn(0.3).play();  others.fadeOut(0.3)
+influence ← influence + (target − influence) · min(1, 7·dt)</span>
+<p class="file">actors/tiko.js — setAction, playOnce, pose, walkTo, face, expression</p>
+</section>
+
+<section class="tech">
+<h3>5.13 Easing, Catmull-Rom camera rails and projection</h3>
+<figure class="right-wide" id="f-rails">
+<svg viewBox="0 0 440 226" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Camera rail and easing curves">
+  <g id="rail-plot" transform="translate(2 2)"></g>
+  <g id="ease-plot" transform="translate(262 14)"></g>
+</svg>
+<figcaption>Left: top view of the chapter I opening — a 60° arc on a 24 m circle (5 points) followed by the crane down
+(3 points), drawn as centripetal Catmull-Rom curves through the script's points (height 14 → 11 m, then 11 → 3 m); grey dots are machines. Right: the easing
+curves used by tweens and shots.</figcaption></figure>
+<p><strong>Easing.</strong> Tweens and shots map linear time <span class="mono">t ∈ [0, 1]</span> through a curve, e.g.
+<span class="mono">easeOutCubic = 1 − (1 − t)³</span>, <span class="mono">easeInOutCubic</span>,
+<span class="mono">easeOutBack</span> (slight overshoot) and a sine ease for the opening arc.</p>
+<p><strong>Rails.</strong> A shot is data: duration, control points, look-at target (a point or Tiko), FOV range, easing
+and a blend time. With three or more points the camera follows <code>CatmullRomCurve3(points).getPoint(eased t)</code>;
+a blend cross-fades from where the previous shot left the camera, so cuts become smooth moves. Walks are filmed by a damped
+follow shot (6.2 m behind, 4.2 m up); Tiko was in frame in 100 % of walking frames in the Story smoke run.</p>
+<p><strong>Projection.</strong> A <code>PerspectiveCamera(42°, aspect, 0.1, 500)</code>; shots change the FOV (for
+example 44° → 34° for the gear push-in) and call <code>updateProjectionMatrix()</code> after each change.</p>
+<p class="file">core/tween.js · camera/director.js — playShot, updateFollow · story/script.js</p>
+</section>
+
+<section class="tech">
+<h3>5.14 Shadow mapping and bias</h3>
+<figure class="right" id="f-shadow"><img src="img/23-shadows.jpg" alt="Shadows of the Heart Tree, Tiko and the windmill">
+<figcaption>One 2048² PCF shadow map: the Heart Tree's leaf-shaped shadow, Tiko and the toon trees on the restored meadow.</figcaption></figure>
+<p><strong>What.</strong> One directional sun casts all shadows: Tiko, machines, trees, the Heart Tree and its leaves.</p>
+<p><strong>How.</strong> Each frame the scene is rendered from the sun into a 2048² depth map through an orthographic box
+of ±18 m around the island (radius 14 m). A fragment is in shadow if its light-space depth is greater than the stored
+depth; <code>PCFShadowMap</code> averages several comparisons for softer edges. Depth bias and normal bias offset the
+comparison to prevent acne without detaching shadows:</p>
+<span class="formula">sun.shadow.mapSize = 2048²;  bias = −0.00012;  normalBias = 0.025;  camera = ortho ±18 m</span>
+<p>Swaying meshes need a depth material with the same vertex code (Section 5.6), or their shadows would stay still. Grass
+casts no shadow (it would cost a second instanced pass).</p>
+<p class="file">main.js — sun light setup · gfx/gardenMaterial.js — makeGardenDepthMaterial</p>
+</section>
+
+<section class="tech">
+<h3>5.15 Ray-cast picking</h3>
+<figure class="right" id="f-pick"><img src="img/21-interact-hover.jpg" alt="Interact mode hover label">
+<div class="crop" style="--w:300%;--x:-100%;--y:-106%"><img src="img/21-interact-hover.jpg" alt=""></div>
+<figcaption>Interact mode with the UI: hovering the frozen fountain shows its label and enlarges it by 2.5 %; the windmill
+(already repaired) is coloured. Below: 3× crop round the label.</figcaption></figure>
+<p><strong>What.</strong> In Interact mode the user hovers and clicks the three machines and three small critters.</p>
+<p><strong>How.</strong> The pointer position is converted to normalised device coordinates, a ray is cast from the
+camera, and the first hit is walked up the scene graph to its registered root:</p>
+<span class="formula">ndc = (2x/w − 1, −2y/h + 1);  raycaster.setFromCamera(ndc, camera)
+hit = raycaster.intersectObjects(roots, true)[0]</span>
+<p>A press–release with less than 5 px of movement is a click; anything larger is an orbit drag, so dragging never repairs
+(A-10). Clicks are ignored while a repair is running (<code>state.busy</code>).</p>
+<p class="file">interact/picking.js — createPicking</p>
+</section>
+
+<section class="tech">
+<h3>5.16 Procedural and positional audio</h3>
+<figure class="right-wide" id="f-audio">
+<svg viewBox="0 0 420 196" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Audio graph">
+  <defs><marker id="ah2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#3c4b52"/></marker></defs>
+  <style>.ab{fill:#f6f8f8;stroke:#8fa0a7;stroke-width:1} .at{font-size:11.5px;font-weight:700;fill:#1d2327} .as{font-size:10.2px;fill:#34424a} .aa{stroke:#3c4b52;stroke-width:1.2;fill:none;marker-end:url(#ah2)}</style>
+  <rect class="ab" x="4" y="4" width="138" height="52" rx="5"/><text class="at" x="12" y="20">music.js</text><text class="as" x="12" y="35">pentatonic walk, bass,</text><text class="as" x="12" y="48">pad; G7 → C at finale</text>
+  <rect class="ab" x="4" y="64" width="138" height="52" rx="5"/><text class="at" x="12" y="80">ambience.js</text><text class="as" x="12" y="95">noise → filter (gust-</text><text class="as" x="12" y="108">driven cutoff), birds</text>
+  <rect class="ab" x="4" y="124" width="138" height="68" rx="5"/><text class="at" x="12" y="140">sfx.js (+ dsp.js)</text><text class="as" x="12" y="155">clank, steps, chime, ticks,</text><text class="as" x="12" y="168">droplets; PannerNode HRTF</text><text class="as" x="12" y="181">on 3 machines + fall</text>
+  <rect class="ab" x="176" y="12" width="96" height="30" rx="5"/><text class="as" x="184" y="31">music bus 0.12</text>
+  <rect class="ab" x="176" y="74" width="96" height="30" rx="5"/><text class="as" x="184" y="93">ambience 0.5</text>
+  <rect class="ab" x="176" y="142" width="96" height="30" rx="5"/><text class="as" x="184" y="161">effects 0.9</text>
+  <rect class="ab" x="300" y="64" width="116" height="50" rx="5"/><text class="at" x="308" y="82">master 0.9</text><text class="as" x="308" y="96">(listener on camera)</text><text class="as" x="308" y="108">→ compressor → out</text>
+  <rect class="ab" x="300" y="142" width="116" height="40" rx="5"/><text class="as" x="308" y="158">convolver reverb</text><text class="as" x="308" y="172">(generated impulse)</text>
+  <path class="aa" d="M142,30 L174,28"/><path class="aa" d="M142,90 L174,89"/><path class="aa" d="M142,158 L174,157"/>
+  <path class="aa" d="M272,27 C290,27 285,75 298,80"/><path class="aa" d="M272,89 L298,89"/><path class="aa" d="M272,157 C290,157 285,105 298,100"/>
+  <path class="aa" d="M358,142 L358,116"/>
+</svg>
+<figcaption>Audio graph: everything is synthesised; three buses feed the listener gain (mute and Story pause act on it).</figcaption></figure>
+<p><strong>What.</strong> Music, ambience and effects without a single audio file. Sound starts on the Begin click (browser
+autoplay policy), M or the HUD button mutes it, and <code>?audio=0</code> removes it.</p>
+<p><strong>How.</strong> Voices are oscillators and code-generated noise with gain envelopes on the audio clock (3 ms
+linear attack, exponential decay). A music-box tine is three sine partials <span class="mono">f, 2f, 4.17f</span>; a clank
+is a noise hit plus four inharmonic sines; a bird chirp is a rising sine with FM wobble. Reverb convolves with a generated
+decaying-noise impulse. The music is generative: a scheduler looks 0.25 s ahead at 74 bpm and picks each eighth note from
+a pentatonic random walk whose density and layers follow <code>life[]</code>; the finale resolves G7 → C. The wind filter
+cutoff follows the same gust value that bends the grass.</p>
+<p><strong>Positional.</strong> The <code>AudioListener</code> rides on the camera and each machine (and the waterfall) has
+a <code>PositionalAudio</code> with HRTF panning and inverse-distance roll-off:
+<span class="mono">gain = ref / (ref + rolloff · (max(d, ref) − ref))</span>, ref 4 m, rolloff 1.5.</p>
+<p class="file">audio/engine.js · audio/music.js · audio/ambience.js · audio/sfx.js · audio/dsp.js</p>
+</section>
+
+<!-- ============================== 6 TOOLS ============================== -->
+<h2>6 Tools, libraries and assets</h2>
+<table id="t-tools">
+<caption>Tools and libraries. Only three.js is shipped to the browser.</caption>
+<thead><tr><th>Tool</th><th>Version</th><th>Role</th><th>Licence</th></tr></thead>
+<tbody>
+<tr><td>three.js</td><td>0.187.0</td><td>Scene graph, <code>WebGLRenderer</code>, materials, loaders (GLTFLoader), AnimationMixer, OrbitControls, audio wrappers</td><td>MIT</td></tr>
+<tr><td>GLSL ES 3.0 (WebGL 2)</td><td>—</td><td>Custom shaders: injected via <code>onBeforeCompile</code> or <code>ShaderMaterial</code></td><td>—</td></tr>
+<tr><td>Web Audio API</td><td>browser</td><td>Synthesis, filters, convolution reverb, HRTF panning</td><td>W3C standard</td></tr>
+<tr><td>Vite</td><td>8.3.7</td><td>Dev server and production build (<code>base: './'</code>); build tool only</td><td>MIT</td></tr>
+<tr><td>Node.js</td><td>≥ 20.19 (.nvmrc 22; v24.22.0 used here)</td><td>Build and test scripts</td><td>MIT</td></tr>
+<tr><td>Google Chrome, headless</td><td>157.0.8103.51</td><td>Smoke tests, screenshots and this PDF via the DevTools protocol (SwiftShader software WebGL)</td><td>—</td></tr>
+<tr><td>Cloudflare Pages</td><td>—</td><td>Static hosting; push to <code>main</code> deploys production, other branches deploy previews</td><td>service</td></tr>
+<tr><td>Git / GitHub</td><td>—</td><td>Version control, milestone tags, repository <code>rwodh/clockwork-garden</code></td><td>—</td></tr>
+</tbody></table>
+<p><strong>Assets.</strong> The only third-party asset is <em>RobotExpressive</em> (used as Tiko), by Tomás Laulhé
+(Quaternius) with facial morph targets added by Don McCurdy, from the three.js repository, licensed CC0 1.0 [18]. The file
+is byte-identical to the upstream one (sha256 <code>047f5e5f…f319</code>) and is credited in <code>CREDITS.md</code> and
+in the in-app Credits panel. Everything else — geometry, shaders, the bark, leaf, noise and shadow textures (drawn on
+canvases at load), animation logic, story, interface and all sound — was created for this project. No fonts, images or
+audio files are downloaded.</p>
+
+<!-- ============================== 7 TESTING ============================== -->
+<h2>7 Testing and verification</h2>
+<p><strong>Harness.</strong> <code>scripts/smoke.mjs</code> (427 lines, no dependencies) starts headless Chrome with
+SwiftShader, opens the built site from <code>vite preview</code>, drives it over the Chrome DevTools Protocol and exits
+non-zero on any failure. It fails on page exceptions, unhandled rejections, <code>console.error</code> or warnings,
+shader-compile errors, WebGL or three.js warnings, and any request outside the page's origin. Environment variables select
+scenarios:</p>
+<ul class="small">
+  <li>default — load, wait for <code>__cg.ready</code>, frozen-state checks and screenshots (A-02, A-03);</li>
+  <li><code>CG_M2_ACTION=0</code> — <code>repair(0)</code>: walk, two sparks, wave radius 9.5, Surprised morph, gear speeds (A-04, A-05);</li>
+  <li><code>CG_M2_ACTION=sequence</code> — repairs 2, 0, 1; one finale, radius 40, sky restored (A-06);</li>
+  <li><code>CG_M3_INTERACT=1</code> — real mouse events: clicks repair, drags do not, clicks during the fountain fill are ignored, Reset (A-06, A-10);</li>
+  <li><code>CG_M3_STORY=1</code> — full Story: chapter start times, pause/resume/restart, chapter jumps, hand-over delta, Explore bounds, Tiko in frame ≥ 95 % of walking frames, camera never over the greenhouse roof (A-07–A-09);</li>
+  <li><code>CG_M3_UI=1</code>, <code>CG_T2_03=1</code>, <code>CG_T2_06=1</code> — Credits panel, critters, adaptive-quality fallback;</li>
+  <li><code>CG_SMOKE_PATIENCE</code>, <code>CG_SMOKE_TRACE</code>, <code>CG_CDP_TIMEOUT_MS</code> — slower renderers, step trace, per-command timeout.</li>
+</ul>
+<p><code>scripts/shot.mjs</code> takes a screenshot with the same error checks and prints <code>__cg.info()</code>; it made
+every figure in this report.</p>
+
+<table id="t-acc">
+<caption>Acceptance tests (SPEC §13). “Last run” is the code version of the most recent passing run recorded in
+<code>reports/STATUS.md</code> or run for this report. Every run used Chrome with SwiftShader software rendering, except the A-14
+frame-rate measurement (integrated GPU, headless); none ran in another browser.</caption>
+<thead><tr><th>ID</th><th>Test (short)</th><th>Result</th><th>Evidence</th><th>Last run</th></tr></thead>
+<tbody>
+<tr><td>A-01</td><td>Clean build exits 0</td><td class="ok">Verified</td><td><code>npm run build</code>: exit 0, 818.07 kB JS</td><td>v1.5, this report</td></tr>
+<tr><td>A-02</td><td>No errors after 30 s</td><td class="ok">Verified</td><td>Default smoke; every screenshot run also fails on any error (default smoke re-run for this report: exit 0)</td><td>v1.5, this report</td></tr>
+<tr><td>A-03</td><td>Grey island, coloured Tiko, still grass</td><td class="ok">Verified</td><td>Screenshot (<a class="fref" href="#f-g02"></a>); frame differencing 0.25 % changed pixels when frozen</td><td>v1.5, this report</td></tr>
+<tr><td>A-04</td><td><code>repair(0)</code> behaviour</td><td class="ok">Verified</td><td>Smoke <code>CG_M2_ACTION=0</code>: walk, 2 sparks, wave 9.5 m, Surprised morph; re-run for this report: exit 0</td><td>v1.5, this report</td></tr>
+<tr><td>A-05</td><td>Gear ratios and directions</td><td class="ok">Verified</td><td>Same run reads speeds 2.2, −1.1, 3.3 rad/s</td><td>v1.5, this report</td></tr>
+<tr><td>A-06</td><td>Clicks 2, 0, 1; one finale</td><td class="ok">Verified</td><td>Interact smoke with real mouse events (greenhouse, windmill, fountain; finale once, radius 40); <code>CG_M2_ACTION=sequence</code> re-run: exit 0</td><td>v1.5, this report</td></tr>
+<tr><td>A-07</td><td>Story 90–130 s, ends in Explore</td><td class="ok">Verified</td><td>Story smoke: 96.62 s; chapters start 0.05 / 18.45 / 36.42 / 58.95 s; closing card; Explore</td><td>v1.5 code (<code>02211d1</code>)</td></tr>
+<tr><td>A-08</td><td>Pause, resume, restart</td><td class="ok">Verified</td><td>Story smoke; while paused <code>uTime</code>, pollen and clouds do not change</td><td>v1.5 code</td></tr>
+<tr><td>A-09</td><td>No jump on hand-over; orbit bounds</td><td class="ok">Verified</td><td>Hand-over delta 1.8·10⁻¹⁵ m (v1.3 run); target radius ≤ 10 m, distance ≤ 42 m</td><td>v1.5 code</td></tr>
+<tr><td>A-10</td><td>Drag never repairs</td><td class="ok">Verified</td><td>Interact smoke: drag moved the orbit, 0 repairs</td><td>v1.5 (waterfall branch)</td></tr>
+<tr><td>A-11</td><td>Visible shadows, no striping</td><td class="ok">Verified</td><td>Screenshots in this report; thin objects show slightly jagged edges</td><td>v1.5, this report</td></tr>
+<tr><td>A-12</td><td>Resize; UI at 1280×720 and 1920×1080</td><td class="ok">Verified</td><td>Screenshots at 1280×720, 1920×1080 (v1.0) and 1366×768, 390×800 start screen; Credits panel at 1366×768 and 1920×1080 (v1.1)</td><td>v1.0 / v1.1</td></tr>
+<tr><td>A-13</td><td>No off-origin requests</td><td class="ok">Verified</td><td>Smoke request log</td><td>v1.5 (waterfall branch)</td></tr>
+<tr><td>A-14</td><td>Draw calls in budget; fps noted</td><td class="ok">Verified</td><td>159 calls restored, 98,996 triangles (budget 165); 60 fps (vsync) / 91–94 fps uncapped on an integrated GPU, headless (Table <a class="tref" href="#t-perf"></a>)</td><td>v1.5, this report</td></tr>
+<tr><td>A-15</td><td>Live URL passes A-02, A-04, A-07</td><td class="warn">Partly</td><td>A-02 and A-04 run headless against the live URL; A-07 never run end-to-end on the live site</td><td>v1.0</td></tr>
+</tbody></table>
+<p><strong>Feature checks since v1.0</strong> (all in <code>reports/STATUS.md</code>): the Story smoke at the final code
+passed in 1,760 s wall time with no errors; pause freezes the waterfall flow clock (advance 0.15 per second playing, 0
+paused); the audio graph runs and its levels and event counts are as designed (for example footsteps 11 / 22 / 18 per repair
+walk, music peak 0.105, effects peak 0.257). <strong>Hardware frame rate</strong> was measured once for this report, headless on the integrated GPU of the development
+laptop (Table <a class="tref" href="#t-perf"></a>). <strong>What these checks cannot show:</strong> frame rate on the presentation laptop or
+during a full Story, motion watched in real time (it was checked with still frames, frame differencing and path plots at 3–6 fps), how the audio
+sounds (headless runs are muted and nobody has listened yet), and any browser other than Chrome.</p>
+
+<!-- ============================== 8 RESULTS ============================== -->
+<h2>8 Results</h2>
+<div class="gallery">
+  <figure id="f-g01"><img src="img/01-start-screen.jpg" alt=""><figcaption>Start screen: the garden orbits while a preview wave loops.</figcaption></figure>
+  <figure id="f-g02"><img src="img/02-frozen-overview.jpg" alt=""><figcaption>Frozen overview from the start camera.</figcaption></figure>
+  <figure id="f-g03"><img src="img/03-restored-overview.jpg" alt=""><figcaption>Fully restored, same camera; birds after the finale.</figcaption></figure>
+  <figure id="f-g04"><img src="img/04-story-ch1-opening.jpg" alt=""><figcaption>Story I: the opening arc round the grey island.</figcaption></figure>
+  <figure id="f-g05"><img src="img/06-story-ch2-windmill.jpg" alt=""><figcaption>Story II: Tiko by the turning gears as the windmill's wave spreads.</figcaption></figure>
+  <figure id="f-g06"><img src="img/07-story-ch3-fountain.jpg" alt=""><figcaption>Story III: the fountain restored, its wave crossing the grass.</figcaption></figure>
+  <figure id="f-g07"><img src="img/08-story-ch4-greenhouse.jpg" alt=""><figcaption>Story IV: over Tiko's shoulder through the glass.</figcaption></figure>
+  <figure id="f-g08"><img src="img/09-story-finale.jpg" alt=""><figcaption>Finale: the crane shot rising over the fully restored island.</figcaption></figure>
+  <figure id="f-g09"><img src="img/16-greenhouse-lamp.jpg" alt=""><figcaption>Inside the restored greenhouse: the planters' flowers have grown.</figcaption></figure>
+</div>
+<p class="small muted" style="text-align:center">Figures <span id="gal-range"></span>: gallery. All frames 2560×1440 at full quality (<code>?quality=high</code>), reduced for print.</p>
+
+<table id="t-perf">
+<caption>Measurements at the final code (v1.5). Measuring environment: Windows 11 Home (build 26300), AMD Ryzen 5 7535HS, 8 GB RAM (7.2 GB visible), Chrome 157.0.8103.51 headless, Node 24.22.0, build served by <code>vite preview</code>, <code>?quality=high</code> unless noted. Hardware rows: ANGLE Direct3D 11 on the integrated “AMD Radeon(TM) Graphics” (device 0x1681; the laptop’s discrete RX 6550M was not used), static Explore camera, no Story playing, pixel ratio 1. Software rows: SwiftShader. Story length from the Story smoke run on the final code (<code>reports/STATUS.md</code>).</caption>
+<thead><tr><th>Measurement</th><th>Value</th><th>Budget / note</th></tr></thead>
+<tbody>
+<tr><td>Draw calls, start camera, 1366×768, full quality</td><td>158 frozen · 159 restored (160 with <code>?wind=1</code>)</td><td>≤ 165 (raised from 150, <code>DECISIONS.md</code>)</td></tr>
+<tr><td>Draw calls, restored, low quality</td><td>159</td><td>same meshes, fewer instances</td></tr>
+<tr><td>Triangles, start camera</td><td>98,996 full quality (frozen and restored) · 68,966 low quality</td><td>≤ 400,000</td></tr>
+<tr><td>Instances</td><td>5,000 grass blades (2,500 low) · 1,300 leaves · 300 pollen (150 low) · 32 clouds in 3 draws · 12 birds</td><td>—</td></tr>
+<tr><td>Frame rate, <strong>hardware GPU</strong>, vsync on</td><td>60 fps (the vsync cap) at 1366×768, frozen and restored</td><td>target 60 fps on an integrated GPU</td></tr>
+<tr><td>Frame rate, hardware GPU, vsync off</td><td>1366×768 overview: 91–94 fps · 1920×1080 overview: 59–75 · 1080p waterfall view: 92–97 · 1080p cloud-sea view: 85–87 · 1080p Heart Tree close-up: 57–61</td><td>headroom; 10 one-second samples each, first second dropped</td></tr>
+<tr><td>Frame rate, software rendering (SwiftShader)</td><td>1–3 fps full quality · 2–4 fps low quality (1366×768)</td><td>not representative; why the tests use scene time</td></tr>
+<tr><td>JavaScript bundle</td><td>818.07 kB (219.08 kB gzip), one chunk</td><td>≤ 1.2 MB before gzip</td></tr>
+<tr><td>CSS · HTML</td><td>7.79 kB (2.52 kB gzip) · 0.52 kB</td><td>—</td></tr>
+<tr><td>Model (RobotExpressive.glb)</td><td>463,988 B (131,765 B with gzip −9)</td><td>the only asset</td></tr>
+<tr><td>Total <code>dist/</code></td><td>1,290,671 B (≈ 1.29 MB); about 0.7 MB transferred if JS and CSS are gzipped and the model is not</td><td>first load ≤ 3 MB</td></tr>
+<tr><td>Story length (scene time)</td><td>96.62 s; chapters start 0.05 / 18.45 / 36.42 / 58.95 s</td><td>90–130 s (A-07)</td></tr>
+<tr><td>Source size</td><td>5,242 lines of JavaScript (GLSL inline) in 33 modules; 0 runtime dependencies besides three.js</td><td>—</td></tr>
+</tbody></table>
+
+<!-- ============================== 9 PROCESS ============================== -->
+<h2>9 Development process</h2>
+<table class="timeline" id="t-time">
+<caption>Milestones and tags (dates and commits from the Git history; 44 commits on <code>main</code> up to <code>v1.5</code>).</caption>
+<thead><tr><th>Tag</th><th>Date</th><th>Content</th></tr></thead>
+<tbody>
+<tr><td>seed</td><td>10 Nov 2026</td><td><code>SPEC.md</code> v1.0 adopted as the locked design; credits; Tiko model</td></tr>
+<tr><td>m1</td><td>10 Nov</td><td>Frozen garden world and Tiko (island, vegetation, machines, toon material)</td></tr>
+<tr><td>m2</td><td>10 Nov</td><td>Restoration waves and the shared <code>repair(id)</code></td></tr>
+<tr><td>m4</td><td>10 Nov</td><td>Story and Interact modes; Tier 2 polish (GPU particles, morphs, critters, chapter dots, quality fallback). <code>m3</code> was deliberately not tagged: the Firefox and target-laptop check was outstanding</td></tr>
+<tr><td>v1.0</td><td>11 Nov</td><td>Presentation build after independent review: water shader compile fix, sRGB output, restored palette, waterfall, start screen, smoke harness hardened</td></tr>
+<tr><td>v1.1</td><td>11 Nov</td><td>Story polish (tracking shots, fountain spray → fill → overflow, chapter I re-shot), Credits panel, source comments</td></tr>
+<tr><td>v1.2</td><td>11 Nov</td><td>Procedural Heart Tree</td></tr>
+<tr><td>v1.3</td><td>11 Nov</td><td>Wind field, wind-driven vegetation, pollen, new sky (sun, fbm clouds, islands, birds)</td></tr>
+<tr><td>v1.4</td><td>11 Nov</td><td>Procedural music and positional sound</td></tr>
+<tr><td>v1.5</td><td>12 Nov</td><td>Waterfall rebuilt: stream, projectile-arc fall, spray, mist, rainbow, sound</td></tr>
+</tbody></table>
+<p><strong>Way of working.</strong> The specification fixed positions, story beats and acceptance tests before any code;
+each change to it is one row in <code>DECISIONS.md</code> (42 rows), and <code>reports/STATUS.md</code> records what was
+verified and how, including every known issue (52 so far, fixed or open). Features were built one per branch, merged to
+<code>main</code> only after a build and smoke run, and tagged.</p>
+<p><strong>Use of AI tools.</strong> The owner, Anuruddha Saha, conceived the project, designed its concept and its
+specification, directed every task, reviewed the results and made the design decisions recorded in
+<code>DECISIONS.md</code> (for example the higher draw-call budget, sound starting on Begin and the artistic rainbow
+angle). The code was generated with AI coding assistants working from that specification: OpenAI Codex produced the first
+build (milestones m1–m4), and Anthropic Claude Code produced the v1.0 review fixes and all later features, as well as the
+screenshots, measurements and draft text of this report. Planning and review were assisted by Claude. The AI tools
+therefore wrote most of the code and much of the documentation; the concept, the specification, the direction, the
+acceptance decisions and the responsibility for the submission are the owner's. Claims of “verified” in this report refer to
+recorded, repeatable checks in the repository, not to an assistant's assertion.</p>
+
+<!-- ============================== 10 LIMITATIONS ============================== -->
+<h2>10 Limitations and future work</h2>
+<ul>
+  <li><strong>Hardware performance is only partly measured.</strong> One headless run on the development laptop's integrated
+  Radeon GPU held the 60 fps vsync cap at 1366×768 (91–94 fps uncapped), but at 1920×1080 the overview fell to 59–75 fps and a
+  Heart Tree close-up to 57–61 fps uncapped, so full-HD close-ups are at the edge of the target. Nothing was measured on the
+  presentation laptop, in a visible browser window, on a high-DPI screen (pixel ratio up to 1.5) or during a full Story
+  (<code>?quality=low</code> halves clouds, pollen and spray if needed).</li>
+  <li><strong>Only Chrome was tested.</strong> Firefox and Safari (rendering and audio) are untested.</li>
+  <li><strong>Nobody has listened to the audio</strong>, and motion was judged from stills and measurements, not watched in
+  real time.</li>
+  <li><strong>Spec deviations recorded but not built:</strong> noise-displaced island geometry, a water foam ring,
+  per-blade grass colour and a large instanced flower field. SPEC text has not been amended for the approved changes
+  (draw-call budget, pause freezing ambient motion, CPU pollen, cloud design, sound on Begin).</li>
+  <li><strong>Known open defects:</strong> slightly jagged shadow edges on thin objects; the camera FOV is not reset to 42°
+  on the Story → Explore hand-over; repair walks in chapters II–IV and Interact run at 2.2 m/s against a 1.2 m/s walk clip
+  (foot sliding); one unexplained, unreproduced Interact click failure in a smoke run; the Heart Tree stands in the windmill
+  wake, so it sways about half as much as nominal.</li>
+  <li><strong>Found while preparing this report (not fixed, code freeze):</strong> the hover label is always drawn at the
+  screen centre, because <code>picking.js</code> calls <code>onHover(label, root)</code> without the pointer event that
+  <code>main.js</code> expects; and <code>__cg.jump</code> is still the milestone-1 stub (chapter jumps work through
+  <code>__cg.story.jumpTo</code> and the chapter dots).</li>
+  <li><strong>The rainbow is not physical</strong> (52–60° instead of 40–42°, Section 5.10).</li>
+  <li><strong>Future work:</strong> measure and tune on the presentation laptop (full-HD close-ups first); a “how it's made” overlay (wireframe, wave mask,
+  wind field); island displacement; grass shadows via a cheaper proxy; splitting the 818 kB bundle so the start screen
+  appears sooner.</li>
+</ul>
+
+<!-- ============================== 11 CONCLUSION ============================== -->
+<h2>11 Conclusion</h2>
+<p>The Clockwork Garden meets its specification's functional objectives: one procedurally built world, three modes on one
+state and one <code>repair(id)</code>, and a central per-pixel restoration effect coupled to wind, water, particles, sound
+and machine animation. Each of the course's core topics — hierarchical modelling, procedural geometry, shading by shader
+injection, instancing, particles, skeletal and morph animation, splines and easing, projection, shadow mapping and picking —
+is used for a visible purpose, and each is verified by a repeatable script rather than by eye alone. The project stays
+inside its draw-call, triangle and bundle budgets with a single external asset. Its main remaining risk is the one stated
+throughout: a first hardware measurement reaches the 60 fps target at 1366×768 on an integrated GPU, but full-HD close-ups,
+the presentation laptop and browsers other than Chrome have not been checked.</p>
+
+<!-- ============================== REFERENCES ============================== -->
+<h2>References</h2>
+<ol class="refs">
+  <li><span class="key">[1]</span> J. F. Hughes, A. van Dam, M. McGuire, D. F. Sklar, J. D. Foley, S. K. Feiner, K. Akeley. <em>Computer Graphics: Principles and Practice</em>, 3rd ed. Addison-Wesley, 2013.</li>
+  <li><span class="key">[2]</span> T. Akenine-Möller, E. Haines, N. Hoffman, A. Pesce, M. Iwanicki, S. Hillaire. <em>Real-Time Rendering</em>, 4th ed. CRC Press, 2018.</li>
+  <li><span class="key">[3]</span> three.js documentation (r187): Object3D, InstancedMesh, MeshToonMaterial, Material.onBeforeCompile, ShaderMaterial, LatheGeometry, ExtrudeGeometry, TubeGeometry, CatmullRomCurve3, AnimationMixer, Raycaster, DirectionalLightShadow, PositionalAudio. https://threejs.org/docs/</li>
+  <li><span class="key">[4]</span> J. Weber, J. Penn. Creation and rendering of realistic trees. <em>Proc. SIGGRAPH '95</em>, pp. 119–128, 1995.</li>
+  <li><span class="key">[5]</span> A. Lake, C. Marshall, M. Harris, M. Blackstein. Stylized rendering techniques for scalable real-time 3D animation. <em>Proc. NPAR 2000</em>, pp. 13–20, 2000.</li>
+  <li><span class="key">[6]</span> K. Perlin. An image synthesizer. <em>Computer Graphics (Proc. SIGGRAPH '85)</em> 19(3), pp. 287–296, 1985.</li>
+  <li><span class="key">[7]</span> K. Perlin. Improving noise. <em>ACM Transactions on Graphics (Proc. SIGGRAPH 2002)</em> 21(3), pp. 681–682, 2002.</li>
+  <li><span class="key">[8]</span> D. S. Ebert, F. K. Musgrave, D. Peachey, K. Perlin, S. Worley. <em>Texturing and Modeling: A Procedural Approach</em>, 3rd ed. Morgan Kaufmann, 2003.</li>
+  <li><span class="key">[9]</span> W. T. Reeves. Particle systems — a technique for modeling a class of fuzzy objects. <em>Computer Graphics (Proc. SIGGRAPH '83)</em> 17(3), pp. 359–376, 1983.</li>
+  <li><span class="key">[10]</span> T. Sousa. Vegetation procedural animation and shading in Crysis. In H. Nguyen (ed.), <em>GPU Gems 3</em>, ch. 16. Addison-Wesley, 2007.</li>
+  <li><span class="key">[11]</span> G. K. Batchelor. <em>An Introduction to Fluid Dynamics</em>. Cambridge University Press, 1967.</li>
+  <li><span class="key">[12]</span> E. Catmull, R. Rom. A class of local interpolating splines. In R. E. Barnhill, R. F. Riesenfeld (eds.), <em>Computer Aided Geometric Design</em>, pp. 317–326. Academic Press, 1974.</li>
+  <li><span class="key">[13]</span> L. Williams. Casting curved shadows on curved surfaces. <em>Computer Graphics (Proc. SIGGRAPH '78)</em> 12(3), pp. 270–274, 1978.</li>
+  <li><span class="key">[14]</span> J. P. Lewis, K. Anjyo, T. Rhee, M. Zhang, F. Pighin, Z. Deng. Practice and theory of blendshape facial models. <em>Eurographics 2014 — State of the Art Reports</em>, 2014.</li>
+  <li><span class="key">[15]</span> M. Minnaert. <em>Light and Color in the Outdoors</em>. Springer, 1993.</li>
+  <li><span class="key">[16]</span> W3C. <em>Web Audio API</em> (W3C Recommendation). https://www.w3.org/TR/webaudio/</li>
+  <li><span class="key">[17]</span> The Khronos Group. <em>glTF 2.0 Specification</em>. https://registry.khronos.org/glTF/</li>
+  <li><span class="key">[18]</span> T. Laulhé (Quaternius), D. McCurdy. RobotExpressive model, CC0 1.0. three.js repository, <code>examples/models/gltf/RobotExpressive</code>. https://github.com/mrdoob/three.js/tree/dev/examples/models/gltf/RobotExpressive</li>
+</ol>
+
+<!-- ============================== APPENDIX A ============================== -->
+<h2 class="new-page">Appendix A — How to run</h2>
+<p><strong>Requirements:</strong> Node.js ≥ 20.19 (22 recommended, see <code>.nvmrc</code>) and a WebGL 2 browser.</p>
+<span class="formula">npm install        # three 0.187.0 and vite 8.3.7 only
+npm run dev        # development server with hot reload
+npm run build      # production build into dist/ (must exit 0)
+npm run preview    # serve dist/ at http://localhost:4173/
+npm run smoke      # headless checks against the preview (set CHROME_PATH off Windows)
+node scripts/shot.mjs &lt;url&gt; &lt;out.png&gt; [waitMs] [js] [w] [h]   # screenshot + __cg.info()
+node scripts/report-pdf.mjs   # rebuild this PDF from docs/report/report.html</span>
+<table id="t-params">
+<caption>URL parameters (combine with <code>&amp;</code>, e.g. <code>?mode=interact&amp;repaired=100</code>).</caption>
+<thead><tr><th>Parameter</th><th>Effect</th></tr></thead>
+<tbody>
+<tr><td><code>?mode=story|explore|interact</code></td><td>Start in that mode (Story starts once Tiko has loaded)</td></tr>
+<tr><td><code>?repaired=101</code></td><td>Pre-apply repairs (digits = windmill, fountain, greenhouse); <code>111</code> also applies the finale</td></tr>
+<tr><td><code>?autostart=1</code></td><td>Skip the start screen</td></tr>
+<tr><td><code>?ui=0</code></td><td>Hide the HTML overlay (screenshots)</td></tr>
+<tr><td><code>?cam=x,y,z</code></td><td>Start camera position in metres</td></tr>
+<tr><td><code>?quality=high|low</code></td><td>Lock the adaptive quality (no automatic drop / start low)</td></tr>
+<tr><td><code>?wind=1</code></td><td>Show the wind-field arrows</td></tr>
+<tr><td><code>?tree=0</code></td><td>Remove the Heart Tree (and its obstacle in the wind field)</td></tr>
+<tr><td><code>?audio=0</code></td><td>Disable sound entirely</td></tr>
+</tbody></table>
+<table id="t-keys">
+<caption>Keyboard and mouse controls.</caption>
+<thead><tr><th>Input</th><th>Action</th></tr></thead>
+<tbody>
+<tr><td>Space</td><td>Story: pause / resume; other modes: start Story</td></tr>
+<tr><td>1 / 2 / 3</td><td>Story / Explore / Interact</td></tr>
+<tr><td>R</td><td>Reset the garden to frozen and switch to Explore</td></tr>
+<tr><td>M</td><td>Mute / unmute sound</td></tr>
+<tr><td>Esc</td><td>Close the Credits panel</td></tr>
+<tr><td>Drag · wheel</td><td>Orbit · zoom (Explore and Interact; distance 6–42 m)</td></tr>
+<tr><td>Click</td><td>Interact: repair a machine or poke a critter (movement under 5 px)</td></tr>
+</tbody></table>
+
+<script>
+// Numbering: figures and tables in document order; cross-references filled from the target's number.
+(() => {
+  let f = 0, t = 0;
+  for (const fig of document.querySelectorAll('figure[id]')) {
+    const n = ++f; fig.dataset.num = n;
+    const cap = fig.querySelector(':scope > figcaption');
+    if (cap) cap.insertAdjacentHTML('afterbegin', `<span class="num">Figure ${n}.</span> `);
+  }
+  for (const tab of document.querySelectorAll('table[id]')) {
+    const n = ++t; tab.dataset.num = n;
+    const cap = tab.querySelector('caption');
+    if (cap) cap.insertAdjacentHTML('afterbegin', `<span class="num">Table ${n}.</span> `);
+  }
+  for (const a of document.querySelectorAll('a.fref')) a.textContent = 'Figure ' + document.querySelector(a.getAttribute('href')).dataset.num;
+  for (const a of document.querySelectorAll('a.tref')) a.textContent = document.querySelector(a.getAttribute('href')).dataset.num;
+  const gal = [...document.querySelectorAll('.gallery figure')].map((g) => +g.dataset.num);
+  document.getElementById('gal-range').textContent = gal[0] + '–' + gal[gal.length - 1];
+
+  // Fig. gear + lathe, drawn from the same formulas and numbers as world/machines.js.
+  const ns = 'http://www.w3.org/2000/svg';
+  const gear = (r, teeth) => {
+    const step = Math.PI * 2 / teeth, pts = [];
+    for (let k = 0; k < teeth; k++) for (const [rf, fr] of [[0.82, 0], [0.82, 0.16], [1, 0.25], [1, 0.75], [0.82, 0.84], [0.82, 1]]) {
+      const a = (k + fr) * step; pts.push([r * rf * Math.cos(a), -r * rf * Math.sin(a)]);
+    }
+    return pts;
+  };
+  const scale = 150;
+  const gp = gear(0.54, 24).map(([x, y]) => `${(x * scale).toFixed(1)},${(y * scale).toFixed(1)}`).join(' ');
+  const poly = document.createElementNS(ns, 'polygon');
+  poly.setAttribute('points', gp); poly.setAttribute('fill', '#f2d79a'); poly.setAttribute('stroke', '#a87a1e'); poly.setAttribute('stroke-width', '1.5');
+  document.getElementById('gear-plot').append(poly);
+  const hole = document.createElementNS(ns, 'circle'); hole.setAttribute('r', '6'); hole.setAttribute('fill', '#fff'); hole.setAttribute('stroke', '#a87a1e');
+  document.getElementById('gear-plot').append(hole);
+  const profile = [[0, 0.1], [1.15, 0.1], [1.7, 0.55], [1.8, 0.72], [1.5, 0.72], [1.15, 0.42], [0, 0.42]];
+  const ls = 80; // px per metre
+  document.getElementById('lathe-plot').setAttribute('points', profile.map(([x, y]) => `${(x * ls).toFixed(1)},${(150 - y * ls * 1.6).toFixed(1)}`).join(' '));
+
+  // Fig. camera rail: centripetal Catmull-Rom (three.js default for CatmullRomCurve3) through the chapter I points (x, z).
+  function catmull(points, samples = 24) {
+    const P = points.map((p) => [p[0], p[2]]);
+    const ext = [[2 * P[0][0] - P[1][0], 2 * P[0][1] - P[1][1]], ...P, [2 * P.at(-1)[0] - P.at(-2)[0], 2 * P.at(-1)[1] - P.at(-2)[1]]];
+    const out = [];
+    for (let i = 1; i < ext.length - 2; i++) {
+      const [p0, p1, p2, p3] = [ext[i - 1], ext[i], ext[i + 1], ext[i + 2]];
+      const d = (a, b) => Math.max(Math.pow((a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2, 0.25), 1e-4);
+      let dt0 = d(p0, p1), dt1 = d(p1, p2), dt2 = d(p2, p3);
+      for (let s = 0; s <= samples; s++) {
+        const u = s / samples;
+        const res = [0, 1].map((c) => {
+          let t1 = (p1[c] - p0[c]) / dt0 - (p2[c] - p0[c]) / (dt0 + dt1) + (p2[c] - p1[c]) / dt1;
+          let t2 = (p2[c] - p1[c]) / dt1 - (p3[c] - p1[c]) / (dt1 + dt2) + (p3[c] - p2[c]) / dt2;
+          t1 *= dt1; t2 *= dt1;
+          const c0 = p1[c], c1 = t1, c2 = -3 * p1[c] + 3 * p2[c] - 2 * t1 - t2, c3 = 2 * p1[c] - 2 * p2[c] + t1 + t2;
+          return c0 + c1 * u + c2 * u * u + c3 * u * u * u;
+        });
+        out.push(res);
+      }
+    }
+    return out;
+  }
+  const arc = [[-4.17, 14, 23.64], [2.09, 13.3, 23.91], [8.21, 12.6, 22.55], [13.77, 11.8, 19.66], [18.39, 11, 15.43]];
+  const crane = [[18.39, 11, 15.43], [12, 6.5, 10], [6.6, 3, 4.6]];
+  const rail = document.getElementById('rail-plot');
+  const S = 5, ox = 92, oz = 82; // px per metre, origin offset (top view: x right, z down)
+  const X = (x) => ox + x * S, Z = (z) => oz + z * S;
+  const el = (tag, attrs, text) => { const e = document.createElementNS(ns, tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); if (text) e.textContent = text; rail.append(e); return e; };
+  el('rect', { x: 0, y: 0, width: 250, height: 222, fill: '#fbfcfc', stroke: '#c9d1d6' });
+  el('circle', { cx: X(0), cy: Z(0), r: 14 * S, fill: '#e9efe6', stroke: '#9fb39a' });
+  for (const [x, z] of [[-7.5, -3], [6.5, -4], [0.5, 7.5]]) el('circle', { cx: X(x), cy: Z(z), r: 3.2, fill: '#6b7a80' });
+  el('circle', { cx: X(0), cy: Z(1), r: 3.4, fill: '#e08a1e' });
+  const line = (pts, color, dash) => el('polyline', { points: catmull(pts).map(([x, z]) => `${X(x).toFixed(1)},${Z(z).toFixed(1)}`).join(' '), fill: 'none', stroke: color, 'stroke-width': 2.4, ...(dash ? { 'stroke-dasharray': dash } : {}) });
+  line(arc, '#2f6f62'); line(crane, '#b0612a', '5 3');
+  for (const p of [...arc, ...crane.slice(1)]) el('circle', { cx: X(p[0]), cy: Z(p[2]), r: 2.6, fill: '#fff', stroke: '#1d2327', 'stroke-width': 1.1 });
+  el('text', { x: 168, y: 16, 'font-size': 11, fill: '#2f6f62', 'font-weight': 700 }, 'arc 7.5 s');
+  el('text', { x: 168, y: 30, 'font-size': 11, fill: '#b0612a', 'font-weight': 700 }, 'crane 5 s');
+  el('text', { x: 168, y: 46, 'font-size': 9.5, fill: '#60707a' }, 'orange = Tiko');
+
+  // Fig. easing curves (same formulas as core/tween.js and the director's sine ease).
+  const ep = document.getElementById('ease-plot');
+  const W = 170, H = 150;
+  const e2 = (tag, attrs, text) => { const e = document.createElementNS(ns, tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); if (text) e.textContent = text; ep.append(e); return e; };
+  e2('rect', { x: 0, y: 0, width: W, height: H, fill: '#fbfcfc', stroke: '#c9d1d6' });
+  const curves = [
+    ['linear', (t) => t, '#9aa7ad'],
+    ['easeOutCubic', (t) => 1 - (1 - t) ** 3, '#2f6f62'],
+    ['easeInOutCubic', (t) => t < 0.5 ? 4 * t ** 3 : 1 - ((-2 * t + 2) ** 3) / 2, '#b0612a'],
+    ['easeOutBack', (t) => 1 + 2.70158 * (t - 1) ** 3 + 1.70158 * (t - 1) ** 2, '#6a4fb0'],
+  ];
+  curves.forEach(([name, fn, color], i) => {
+    const pts = Array.from({ length: 61 }, (_, k) => { const t = k / 60; return `${(t * W).toFixed(1)},${(H - 12 - fn(t) * (H - 30)).toFixed(1)}`; }).join(' ');
+    e2('polyline', { points: pts, fill: 'none', stroke: color, 'stroke-width': 2 });
+    e2('text', { x: 6, y: 14 + i * 12, 'font-size': 10.5, fill: color, 'font-weight': 700 }, name);
+  });
+  e2('text', { x: W / 2, y: H + 16, 'font-size': 11, fill: '#34424a', 'text-anchor': 'middle' }, 'value vs. time t ∈ [0, 1]');
+})();
+</script>
+</body>
+</html>

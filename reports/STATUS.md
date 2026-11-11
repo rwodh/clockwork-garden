@@ -14,7 +14,7 @@
 | 6 | Empty dark pill at screen centre in every frame (hover label never hidden) | FIXED `02d4501` |
 | 7 | Stale "Explore · Take a moment…" hint shown during Story | FIXED `02d4501` |
 | 8 | Smoke harness ignored console.error and WebGL warnings (this hid #1) | FIXED `02d4501` |
-| 9 | Target-laptop fps never measured (only software rendering, 5–9 fps) | OPEN: dry run on the presentation machine |
+| 9 | Target-laptop fps never measured (only software rendering, 5–9 fps) | PARTLY MEASURED (branch `docs/final-report`): headless Chrome on the development laptop's integrated Radeon GPU (D3D11) holds the 60 fps vsync cap at 1366×768 (91–94 fps uncapped); at 1920×1080 the overview runs 59–75 fps and a Heart Tree close-up 57–61 fps uncapped. Presentation laptop still not measured |
 | 10 | Firefox and other browsers untested (T1-16) | OPEN |
 | 11 | Draw calls 149 of the 150 budget (restored state) | SUPERSEDED on `feat/air-and-sky`: budget raised to 165 by the owner (see `DECISIONS.md`); measured 159 restored, 158 frozen. `main` (v1.2) already measured 153 |
 | 12 | Story chapter 4 "through the glass" shot: camera ends up above the greenhouse roof for part of the move | FIXED `e32abf8` (branch `feat/story-polish`), verified: v1.0 had 28 samples (every 0.1 s) over the roof footprint at y ≥ 2.8 (max 8.35); `e32abf8` 0 (max 2.53); after `0bac688` the camera never crosses the footprint. Smoke now fails on it |
@@ -56,6 +56,27 @@
 | 48 | Fall width tuned to 1.4 → 1.05 m and stream to 1.3 m (was 1.15 → 0.85 and 0.9). Still narrower than the old 4.2 m curtain | OPEN: `WIDTH_TOP` / `STREAM_WIDTH` are the knobs |
 | 49 | Motion (flow, spray drift, mist) checked with still frames and counters only; the waterfall sound was measured but not listened to | OPEN: watch and listen on real hardware |
 | 50 | The pasted brief for this task was cut off at "Verify: npm run build; default smoke (zero"; verification followed the previous tasks' pattern | OPEN: tell me if more checks were intended |
+| 51 | Hover label in Interact is always drawn at the screen centre (+14 px), not at the pointer: `interact/picking.js` calls `onHover(label, root)` and never passes the event that `main.js` (`(label, root, event) => ui.setHover(label, event)`) forwards, so `ui.setHover` never sets `left/top` | OPEN: found while taking the report screenshots; not fixed (code freeze on `src/`). Fix: pass the pointer event from `move()` through `setHover` |
+| 52 | `window.__cg.jump` is still the milestone-1 stub that rejects ("not implemented in milestone m1"); SPEC 11 lists it. Chapter jumps work through `__cg.story.jumpTo(i)` and the chapter dots | OPEN: found while writing the report; not fixed (code freeze) |
+
+
+## Final report (branch `docs/final-report`, Claude Code, 2026-11-12, from `v1.5` / `5b644e7`)
+
+Code freeze: no change to `src/`. Deliverables: `docs/report/The_Clockwork_Garden_Report.pdf` (19 A4 pages, 3.99 MB),
+its source `docs/report/report.html` + `report.css` + `img/` (23 JPEGs, 1600 px, quality 0.85), `scripts/report-pdf.mjs`,
+23 screenshots at 2560×1440 in `reports/screens/final/`, `docs/REPORT.md` rewritten as a summary that links to the PDF.
+
+| Check | Result |
+|---|---|
+| Build | VERIFIED: `npm run build` exit 0; JS 818.07 kB (219.08 kB gzip), CSS 7.79 kB (2.52 kB gzip); `dist/` 1,290,671 B |
+| Default smoke (`CG_URL=…?ui=0&audio=0`) | VERIFIED: exit 0, no console, shader or WebGL errors |
+| `CG_M2_ACTION=0` and `CG_M2_ACTION=sequence` (`CG_SMOKE_PATIENCE=4`) | VERIFIED: both exit 0 (first runs of these variants since `v1.1`). The m1/m2 screenshots they overwrite were restored from Git |
+| Screenshots | VERIFIED: 23 frames at 2560×1440, `?quality=high&audio=0`, all with 0 errors in `shot.mjs`; each opened and checked, five retaken (Chapter II, finale, fountain jet framing, plus new wave and shadow shots) |
+| Draw calls / triangles (start camera, 1366×768) | Full quality: frozen 158 / restored 159 calls, 98,996 triangles; low quality restored 159 calls, 68,966 triangles (budget 165 / 400k) |
+| Frame rate, software (SwiftShader, 1366×768) | 1–3 fps full quality, 2–4 fps low quality |
+| Frame rate, hardware (new) | Headless Chrome with `--use-angle=d3d11` on the integrated "AMD Radeon(TM) Graphics" (device 0x1681, Ryzen 5 7535HS; the RX 6550M was not used), restored, full quality, pixel ratio 1, static camera: vsync on 60 fps (cap) at 1366×768 frozen and restored. Vsync off (`--disable-gpu-vsync --disable-frame-rate-limit`, 10 one-second samples): 1366×768 overview 91–94; 1920×1080 overview 59–75; 1080p waterfall view 92–97; 1080p cloud-sea view 85–87; 1080p Heart Tree close-up 57–61 |
+| PDF | VERIFIED: 19 pages (limit 25), 4,184,375 B; every page rendered in Chrome's PDF viewer and checked (no blank pages, no cut tables, figures readable); page numbers, figure and table numbers present |
+| Not verified | Presentation laptop, visible browser window, high-DPI screens, frame rate during a full Story; Firefox/Safari; the Story smoke was not re-run (its last run was on `02211d1`, the same `src/` as `v1.5`) |
 
 ## Waterfall (branch `feat/waterfall`, Claude Code, 2026-11-12, from `d1cb824` / v1.4)
 
