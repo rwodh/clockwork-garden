@@ -4,6 +4,7 @@
 // An expression starting with @ is read from that file (e.g. @checks/motion.js).
 // CG_SHOT_CLICK=<css selector>: once ready, click that element with a real (trusted) mouse event first, e.g. the
 // Begin button, so the page gets a user gesture (needed to start audio). Headless Chrome runs with --mute-audio.
+// CG_SHOT_RESIZE=<W>x<H>: switch the viewport to that size after the expression (see below).
 // Prints JSON: { info: __cg.info(), errors, eval } and exits 1 on any console/shader/WebGL error.
 import { spawn } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -78,6 +79,12 @@ try {
     await delay(300);
   }
   const evalResult = expression ? await evaluate(expression) : null;
+  // CG_SHOT_RESIZE=WxH: after the expression, switch the viewport to this size before waiting and capturing.
+  // Lets a Story or fade-in run at a small, fast size and the still be captured at e.g. 2560x1440.
+  if (process.env.CG_SHOT_RESIZE) {
+    const [w, h] = process.env.CG_SHOT_RESIZE.split('x').map(Number);
+    await cdp('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: false });
+  }
   await delay(waitMs);
   const shot = await cdp('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false });
   await mkdir(path.dirname(path.resolve(outFile)), { recursive: true });
