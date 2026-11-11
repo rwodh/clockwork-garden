@@ -10,6 +10,7 @@ import { createVegetation } from './world/vegetation.js';
 import { createMachines } from './world/machines.js';
 import { createCritters } from './world/critters.js';
 import { createWaterfall } from './world/waterfall.js';
+import { createHeartTree } from './world/heartTree.js';
 import { createTiko } from './actors/tiko.js';
 import { createExploreCamera } from './camera/explore.js';
 import { createDirector } from './camera/director.js';
@@ -66,6 +67,8 @@ scene.add(sun, sun.target);
 // Build the world: each create* call adds meshes to the scene graph.
 createIsland(scene);
 const vegetation = createVegetation(scene);
+// Procedural heart tree at the crossroads (see world/heartTree.js); ?tree=0 skips it.
+const heartTree = params.get('tree') === '0' ? null : createHeartTree(scene);
 const machines = createMachines(scene);
 const waterfall = createWaterfall(scene);
 // GPU particle systems: repair sparks, fountain jet, petal bursts (see gfx/particles.js).
@@ -145,6 +148,7 @@ window.__cg.story = story;
 window.__cg.critters = critters;
 window.__cg.waterfall = waterfall;
 window.__cg.vegetation = vegetation;
+window.__cg.heartTree = heartTree;
 window.__cg.quality = qualityState;
 // Fountain sequence: phase ('frozen' | 'spray' | 'fill' | 'complete' | 'done'), level 0..1, history of phases.
 Object.defineProperty(window.__cg, 'fountain', { get: () => state.fountain, enumerable: true });

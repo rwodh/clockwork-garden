@@ -29,6 +29,8 @@ export function createVegetation(scene) {
     const z = (random() * 2 - 1) * 12.5;
     const r = Math.hypot(x, z);
     if (r > 12.7 || (x > 2.5 && x < 6.2 && z > 0.4 && z < 5.7)) continue;
+    // Heart tree trunk at (0, -0.6): keep 0.9 m clear.
+    if (Math.hypot(x, z + 0.6) < 0.9) continue;
     if (Math.hypot(x, z - 1) < 1.1 || Math.hypot(x + 7.5, z + 3) < 2 || Math.hypot(x - 6.5, z + 4) < 2 || Math.hypot(x - 0.5, z - 7.5) < 3) continue;
     dummy.position.set(x, 0, z);
     dummy.rotation.y = random() * Math.PI;
