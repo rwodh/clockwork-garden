@@ -14,8 +14,10 @@ const CROWN_CENTRE = new THREE.Vector3(0, 4.0, 0);
 // Crown ellipsoid radii (x/z, y): leaves outside it are rejected. Crown spans about y 2.5-5.6.
 const CROWN_RADIUS = 2.55;
 const CROWN_HALF_HEIGHT = 1.6;
-const LEAF_COUNT = 1500;
+const LEAF_COUNT = 1300;
 const LEAF_SIZE = 0.6;
+// Sun direction (towards the sun), same as the light in main.js: position (-9, 19, 11).
+const SUN_DIR = new THREE.Vector3(-9, 19, 11).normalize();
 
 function seeded(seed) {
   return () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
@@ -79,11 +81,11 @@ function makeBarkTexture(random) {
       f /= 3.15;
       const furrow = Math.min(1, Math.max(0, (f + 0.05) / 0.45)); // 0 = deep furrow, 1 = ridge
       const grain = (random() - 0.5) * 18;
-      const shade = 0.35 + 0.65 * furrow;
+      const shade = 0.58 + 0.5 * furrow; // base 0x6b5a4a at ridges, furrows ~45% darker
       const i = (y * size + x) * 4;
-      image.data[i] = Math.max(0, Math.min(255, 104 * shade + grain));
-      image.data[i + 1] = Math.max(0, Math.min(255, 84 * shade + grain));
-      image.data[i + 2] = Math.max(0, Math.min(255, 66 * shade + grain));
+      image.data[i] = Math.max(0, Math.min(255, 107 * shade + grain));
+      image.data[i + 1] = Math.max(0, Math.min(255, 90 * shade + grain));
+      image.data[i + 2] = Math.max(0, Math.min(255, 74 * shade + grain));
       image.data[i + 3] = 255;
     }
   }
@@ -95,7 +97,8 @@ function makeBarkTexture(random) {
   return texture;
 }
 
-// Leaf cluster: 7 pointed leaves around a centre on a transparent background. Drawn light; instance colour tints it.
+// Leaf cluster: 7 rounded oval leaves (oak/beech-like) around a centre on a transparent background.
+// Drawn light; the instance colour tints it.
 function makeLeafTexture(random) {
   const size = 256;
   const canvas = document.createElement('canvas');
@@ -104,25 +107,26 @@ function makeLeafTexture(random) {
   const count = 7;
   for (let k = 0; k < count; k++) {
     const angle = (k / count) * Math.PI * 2 + (random() - 0.5) * 0.5;
-    const dist = 38 + random() * 22;
-    const len = 46 + random() * 18;
-    const wid = 17 + random() * 6;
+    const dist = 40 + random() * 18;
+    const rx = 27 + random() * 7; // half width
+    const ry = 38 + random() * 8; // half length
     ctx.save();
     ctx.translate(128 + Math.cos(angle) * dist, 128 + Math.sin(angle) * dist);
     ctx.rotate(angle + Math.PI / 2 + (random() - 0.5) * 0.4);
-    const light = 200 + Math.floor(random() * 50);
-    const gradient = ctx.createLinearGradient(0, -len, 0, len);
-    gradient.addColorStop(0, `rgb(${light},${light},${light - 20})`);
-    gradient.addColorStop(1, `rgb(${light - 60},${light - 50},${light - 80})`);
+    const light = 215 + Math.floor(random() * 40);
+    const gradient = ctx.createLinearGradient(0, -ry, 0, ry);
+    gradient.addColorStop(0, `rgb(${light},${light},${light - 15})`);
+    gradient.addColorStop(1, `rgb(${light - 45},${light - 40},${light - 60})`);
     ctx.fillStyle = gradient;
     ctx.beginPath();
-    ctx.moveTo(0, -len);
-    ctx.bezierCurveTo(wid, -len * 0.45, wid, len * 0.5, 0, len);
-    ctx.bezierCurveTo(-wid, len * 0.5, -wid, -len * 0.45, 0, -len);
+    // Egg shape: broad round body, blunt tip (no point).
+    ctx.moveTo(0, -ry);
+    ctx.bezierCurveTo(rx * 1.25, -ry * 0.95, rx * 1.2, ry * 0.55, 0, ry);
+    ctx.bezierCurveTo(-rx * 1.2, ry * 0.55, -rx * 1.25, -ry * 0.95, 0, -ry);
     ctx.fill();
-    ctx.strokeStyle = 'rgba(70,80,50,0.55)';
+    ctx.strokeStyle = 'rgba(80,95,55,0.45)';
     ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.moveTo(0, -len * 0.9); ctx.lineTo(0, len * 1.15); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(0, -ry * 0.8); ctx.lineTo(0, ry * 1.12); ctx.stroke();
     ctx.restore();
   }
   const texture = new THREE.CanvasTexture(canvas);
@@ -212,7 +216,9 @@ export function createHeartTree(scene) {
   // Bark material + merged branch mesh.
   const barkTexture = makeBarkTexture(random);
   barkTexture.repeat.set(1.2, 1);
-  const barkMaterial = new THREE.MeshStandardMaterial({ map: barkTexture, roughness: 0.9, metalness: 0 });
+  const barkMaterial = new THREE.MeshStandardMaterial({ map: barkTexture, roughness: 0.9, metalness: 0,
+    // Slight self-light (ambient lift) so the shaded trunk stays grey-brown, not near-black.
+    emissive: 0x6b5a4a, emissiveMap: barkTexture, emissiveIntensity: 0.75 });
   barkMaterial.onBeforeCompile = injectGardenShader;
   barkMaterial.customProgramCacheKey = () => 'heartTree:bark';
   const wood = new THREE.Mesh(mergeGeometries(geometries), barkMaterial);
@@ -228,17 +234,42 @@ export function createHeartTree(scene) {
   leafMaterial.onBeforeCompile = (shader) => {
     injectGardenShader(shader);
     const c = CROWN_CENTRE;
-    shader.vertexShader = shader.vertexShader.replace('#include <defaultnormal_vertex>', `#include <defaultnormal_vertex>
+    shader.uniforms.uLeafSunDir = { value: SUN_DIR };
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', `#include <common>
+      varying vec3 vCrownDir;`)
+      .replace('#include <defaultnormal_vertex>', `#include <defaultnormal_vertex>
     #ifdef USE_INSTANCING
       vec3 leafCentre = (instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
       vec3 crownDir = normalize(leafCentre + position * 0.6 - vec3(${c.x.toFixed(3)}, ${c.y.toFixed(3)}, ${c.z.toFixed(3)}));
+      vCrownDir = crownDir; // the group is only translated, so object-space == world-space direction
       transformedNormal = normalize(mix(transformedNormal, normalMatrix * crownDir, 0.85));
+    #else
+      vCrownDir = vec3(0.0, 1.0, 0.0);
     #endif`);
-    // DoubleSide flips the normal on back faces; undo it so both sides use the crown normal.
-    shader.fragmentShader = shader.fragmentShader.replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>
+      uniform vec3 uLeafSunDir;
+      varying vec3 vCrownDir;`)
+      // DoubleSide flips the normal on back faces; undo it so both sides use the crown normal.
+      .replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
     #ifdef DOUBLE_SIDED
       normal *= faceDirection;
-    #endif`);
+    #endif`)
+      // Crown gradient + fake translucency, applied to the lit colour before the garden frozen mix.
+      .replace('#include <opaque_fragment>', `
+      {
+        // Sunward / upper crown clearly lighter than the underside.
+        float sunSide = dot(normalize(vCrownDir), uLeafSunDir);
+        float topT = clamp((vGardenWorldPos.y - 2.4) / 3.2, 0.0, 1.0);
+        float grad = clamp(0.5 + 0.5 * sunSide, 0.0, 1.0) * 0.6 + topT * 0.4;
+        outgoingLight *= mix(0.6, 1.45, grad);
+        // Translucency: sun behind the leaf (camera looks toward the sun through it) -> warm sun-tinted glow.
+        vec3 toCam = normalize(cameraPosition - vGardenWorldPos);
+        float behind = pow(max(dot(-toCam, uLeafSunDir), 0.0), 2.5);
+        outgoingLight += diffuseColor.rgb * vec3(1.0, 0.92, 0.45) * behind * 0.55 * (0.4 + 0.6 * topT);
+      }
+      #include <opaque_fragment>`);
   };
   leafMaterial.customProgramCacheKey = () => 'heartTree:leaf';
 
@@ -263,10 +294,12 @@ export function createHeartTree(scene) {
     leaves.setMatrixAt(placed, dummy.matrix);
     // Greens with a few olive; inner/lower leaves slightly darker.
     const depth = Math.min(1, Math.hypot(dx / CROWN_RADIUS, dy / CROWN_HALF_HEIGHT, dz / CROWN_RADIUS));
-    const olive = random() < 0.12;
-    const hue = olive ? 0.14 + random() * 0.04 : 0.24 + random() * 0.08;
-    const sat = olive ? 0.38 + random() * 0.12 : 0.45 + random() * 0.2;
-    const lightness = (olive ? 0.3 : 0.24 + random() * 0.12) * (0.75 + 0.3 * depth);
+    const roll = random();
+    const olive = roll < 0.14;
+    const lime = !olive && roll < 0.32;
+    const hue = olive ? 0.15 + random() * 0.04 : lime ? 0.19 + random() * 0.04 : 0.26 + random() * 0.09;
+    const sat = olive ? 0.45 + random() * 0.15 : 0.55 + random() * 0.3;
+    const lightness = (olive ? 0.34 : lime ? 0.46 : 0.32 + random() * 0.14) * (0.85 + 0.25 * depth);
     leaves.setColorAt(placed, color.setHSL(hue, sat, lightness));
     placed++;
   }
