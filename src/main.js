@@ -25,12 +25,12 @@ import { createWindField } from './gfx/windField.js';
 import { createPollen } from './gfx/pollen.js';
 import { COLORS, MACHINE_POSITIONS, WORK_SPOTS } from './config.js';
 
-// URL debug params (?mode, ?repaired, ?ui, ?cam, ?autostart) are read from here.
+// URL debug params (?mode, ?repaired, ?ui, ?cam, ?autostart, ?tree, ?wind, ?quality) are read from here.
 const params = new URLSearchParams(location.search);
 const scene = new THREE.Scene();
 // Fallback clear colour behind the sky dome (hex RGB).
 scene.background = new THREE.Color(COLORS.sky);
-// Gradient sky dome + instanced clouds (see gfx/sky.js).
+// Gradient sky dome with the sun, fbm cloud layers, distant mini-islands and birds (see gfx/sky.js).
 const sky = createSky(scene);
 // Perspective projection: FOV 42 deg (safe 30-60; smaller = more zoomed in), near 0.1 m, far 500 m.
 const camera = new THREE.PerspectiveCamera(42, innerWidth / innerHeight, 0.1, 500);
@@ -66,6 +66,8 @@ sun.shadow.camera.bottom = -18;
 sun.shadow.bias = -0.00012;
 sun.shadow.normalBias = 0.025;
 scene.add(sun, sun.target);
+// The sun disc in the sky shader and the cloud lighting use the same direction as this light.
+sky.setSunDirection(sun.position.clone().sub(sun.target.position));
 // Wind field (see gfx/windField.js): computed once, sampled by vegetation shaders and the pollen.
 // ?tree=0 also removes the Heart Tree from the field; ?wind=1 shows the debug arrows.
 const wind = createWindField({ heartTree: params.get('tree') !== '0' });
@@ -120,8 +122,21 @@ const ui = createUI({
 // Story timeline (chapters I-IV), built on the director and repair(id).
 story = createStory({ state, actions, director, getTiko: () => tiko, ui, sky });
 const renderStats = { fps: 0 };
-// Adaptive quality: if frames average over 24 ms (~42 fps) for 3 s, drop the pixel ratio and the grass count.
-const qualityState = { low: false, averageFrameTime: 0, slowSeconds: 0, windowSeconds: 0, windowFrames: 0, windowTotal: 0 };
+// Adaptive quality: if frames average over 24 ms (~42 fps) for 3 s, drop the pixel ratio and the grass count,
+// and halve the pollen and the clouds. ?quality=high never drops; ?quality=low starts in low quality.
+const qualityState = { low: false, locked: ['high', 'low'].includes(params.get('quality')), averageFrameTime: 0, slowSeconds: 0, windowSeconds: 0, windowFrames: 0, windowTotal: 0 };
+function applyLowQuality() {
+  qualityState.low = true;
+  renderer.setPixelRatio(1);
+  renderer.setSize(innerWidth, innerHeight);
+  // Grass instances in low quality: 2500 (safe 1000-5000).
+  vegetation.setGrassCount(2500);
+  // Half the pollen.
+  pollen.setLowQuality(true);
+  // Half the clouds.
+  sky.setLowQuality(true);
+}
+if (params.get('quality') === 'low') applyLowQuality();
 function monitorQuality(frameTime) {
   qualityState.windowSeconds += frameTime;
   qualityState.windowTotal += frameTime;
@@ -134,15 +149,7 @@ function monitorQuality(frameTime) {
     qualityState.windowFrames = 0;
     qualityState.windowTotal = 0;
     // 3 = seconds of slow frames before downgrading (safe 2-10).
-    if (qualityState.slowSeconds >= 3 && !qualityState.low) {
-      qualityState.low = true;
-      renderer.setPixelRatio(1);
-      renderer.setSize(innerWidth, innerHeight);
-      // Grass instances in low quality: 2500 (safe 1000-5000).
-      vegetation.setGrassCount(2500);
-      // Half the pollen.
-      pollen.setLowQuality(true);
-    }
+    if (qualityState.slowSeconds >= 3 && !qualityState.low && !qualityState.locked) applyLowQuality();
   }
 }
 // Test hooks on window.__cg (used by scripts/smoke.mjs and the browser console).
@@ -282,7 +289,8 @@ startLoop((dt, time, frameTime) => {
   flowerPetals.update(time);
   critters.update(dt, time, state.life);
   pollen.update(sceneDt, sceneTime, renderer.domElement.height);
-  sky.update(dt, time);
+  // Clouds, mini-islands and birds run on the scene clock; the camera is needed to depth-sort the clouds.
+  sky.update(sceneDt, sceneTime, camera, state.finaleDone);
   waterfall.update(time, state.life, state.finaleDone);
   director.update(dt, state.storyPlaying);
   if (state.mode !== 'story') explore.update();
