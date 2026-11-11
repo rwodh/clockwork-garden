@@ -15,7 +15,7 @@ const CROWN_CENTRE = new THREE.Vector3(0, 4.0, 0);
 const CROWN_RADIUS = 2.55;
 const CROWN_HALF_HEIGHT = 1.6;
 const LEAF_COUNT = 1300;
-const LEAF_SIZE = 0.6;
+const LEAF_SIZE = 0.5;
 // Sun direction (towards the sun), same as the light in main.js: position (-9, 19, 11).
 const SUN_DIR = new THREE.Vector3(-9, 19, 11).normalize();
 
@@ -97,37 +97,41 @@ function makeBarkTexture(random) {
   return texture;
 }
 
-// Leaf cluster: 7 rounded oval leaves (oak/beech-like) around a centre on a transparent background.
-// Drawn light; the instance colour tints it.
+// Leaf cluster: 14 small rounded oval leaves (about half the old size) in two rings with small gaps between them,
+// on a transparent background, so a card reads as fine foliage. Drawn light; the instance colour tints it.
 function makeLeafTexture(random) {
   const size = 256;
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = size;
   const ctx = canvas.getContext('2d');
-  const count = 7;
-  for (let k = 0; k < count; k++) {
-    const angle = (k / count) * Math.PI * 2 + (random() - 0.5) * 0.5;
-    const dist = 40 + random() * 18;
-    const rx = 27 + random() * 7; // half width
-    const ry = 38 + random() * 8; // half length
-    ctx.save();
-    ctx.translate(128 + Math.cos(angle) * dist, 128 + Math.sin(angle) * dist);
-    ctx.rotate(angle + Math.PI / 2 + (random() - 0.5) * 0.4);
-    const light = 215 + Math.floor(random() * 40);
-    const gradient = ctx.createLinearGradient(0, -ry, 0, ry);
-    gradient.addColorStop(0, `rgb(${light},${light},${light - 15})`);
-    gradient.addColorStop(1, `rgb(${light - 45},${light - 40},${light - 60})`);
-    ctx.fillStyle = gradient;
-    ctx.beginPath();
-    // Egg shape: broad round body, blunt tip (no point).
-    ctx.moveTo(0, -ry);
-    ctx.bezierCurveTo(rx * 1.25, -ry * 0.95, rx * 1.2, ry * 0.55, 0, ry);
-    ctx.bezierCurveTo(-rx * 1.2, ry * 0.55, -rx * 1.25, -ry * 0.95, 0, -ry);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(80,95,55,0.45)';
-    ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.moveTo(0, -ry * 0.8); ctx.lineTo(0, ry * 1.12); ctx.stroke();
-    ctx.restore();
+  // [leaf count, ring radius (px)]: outer ring of 9 and inner ring of 5 (14 leaves); leaves stay inside the 256 px card.
+  const rings = [[9, 78], [5, 38]];
+  for (const [count, ring] of rings) {
+    const offset = random() * Math.PI * 2;
+    for (let k = 0; k < count; k++) {
+      const angle = offset + (k / count) * Math.PI * 2 + (random() - 0.5) * 0.35;
+      const dist = ring + (random() - 0.5) * 10;
+      const rx = 13 + random() * 4; // half width
+      const ry = 19 + random() * 4; // half length
+      ctx.save();
+      ctx.translate(128 + Math.cos(angle) * dist, 128 + Math.sin(angle) * dist);
+      ctx.rotate(angle + Math.PI / 2 + (random() - 0.5) * 0.5);
+      const light = 215 + Math.floor(random() * 40);
+      const gradient = ctx.createLinearGradient(0, -ry, 0, ry);
+      gradient.addColorStop(0, `rgb(${light},${light},${light - 15})`);
+      gradient.addColorStop(1, `rgb(${light - 45},${light - 40},${light - 60})`);
+      ctx.fillStyle = gradient;
+      ctx.beginPath();
+      // Egg shape: broad round body, blunt tip.
+      ctx.moveTo(0, -ry);
+      ctx.bezierCurveTo(rx * 1.25, -ry * 0.95, rx * 1.2, ry * 0.55, 0, ry);
+      ctx.bezierCurveTo(-rx * 1.2, ry * 0.55, -rx * 1.25, -ry * 0.95, 0, -ry);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(80,95,55,0.4)';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.moveTo(0, -ry * 0.8); ctx.lineTo(0, ry * 1.1); ctx.stroke();
+      ctx.restore();
+    }
   }
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
@@ -294,12 +298,13 @@ export function createHeartTree(scene) {
     leaves.setMatrixAt(placed, dummy.matrix);
     // Greens with a few olive; inner/lower leaves slightly darker.
     const depth = Math.min(1, Math.hypot(dx / CROWN_RADIUS, dy / CROWN_HALF_HEIGHT, dz / CROWN_RADIUS));
+    // Mix: 85% mid/dark greens, 10% light green, 5% olive (no yellow-green).
     const roll = random();
-    const olive = roll < 0.14;
-    const lime = !olive && roll < 0.32;
-    const hue = olive ? 0.15 + random() * 0.04 : lime ? 0.19 + random() * 0.04 : 0.26 + random() * 0.09;
-    const sat = olive ? 0.45 + random() * 0.15 : 0.55 + random() * 0.3;
-    const lightness = (olive ? 0.34 : lime ? 0.46 : 0.32 + random() * 0.14) * (0.85 + 0.25 * depth);
+    const olive = roll < 0.05;
+    const light = !olive && roll < 0.15;
+    const hue = olive ? 0.15 + random() * 0.03 : 0.26 + random() * 0.08;
+    const sat = olive ? 0.45 + random() * 0.15 : 0.5 + random() * 0.3;
+    const lightness = (olive ? 0.34 : light ? 0.5 : 0.24 + random() * 0.14) * (0.85 + 0.25 * depth);
     leaves.setColorAt(placed, color.setHSL(hue, sat, lightness));
     placed++;
   }
