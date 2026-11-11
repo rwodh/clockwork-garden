@@ -79,7 +79,8 @@ const vegetation = createVegetation(scene);
 // Procedural heart tree at the crossroads (see world/heartTree.js); ?tree=0 skips it.
 const heartTree = params.get('tree') === '0' ? null : createHeartTree(scene);
 const machines = createMachines(scene);
-const waterfall = createWaterfall(scene);
+// Stream, arcing fall, spray/mist/rainbow (see world/waterfall.js); uses the sky's sun direction and the wind field.
+const waterfall = createWaterfall(scene, { sunDir: sky.uniforms.uSunDir, wind });
 // GPU particle systems: repair sparks, fountain jet, petal bursts (see gfx/particles.js).
 const sparks = createRepairSparks(scene, WORK_SPOTS);
 const fountainSpray = createFountainSpray(machines.fountain);
@@ -137,6 +138,8 @@ function applyLowQuality() {
   pollen.setLowQuality(true);
   // Half the clouds.
   sky.setLowQuality(true);
+  // Half the waterfall spray and mist.
+  waterfall.setLowQuality(true);
 }
 if (params.get('quality') === 'low') applyLowQuality();
 function monitorQuality(frameTime) {
@@ -182,6 +185,7 @@ const audio = createAudio({
   getTiko: () => tiko,
   wind,
   getSceneTime: () => sceneTime,
+  waterfall,
 });
 window.__cg.audio = audio.hooks;
 window.__cg.scene = scene;
@@ -307,7 +311,8 @@ startLoop((dt, time, frameTime) => {
   sky.update(sceneDt, sceneTime, camera, state.finaleDone);
   // Sound follows the state (read only); it suspends itself while Story is paused.
   audio.update(dt, sceneDt);
-  waterfall.update(time, state.life, state.finaleDone);
+  // Scene clock: the fall, spray and mist stop while Story is paused (was wall-clock time before).
+  waterfall.update(sceneDt, sceneTime, renderer.domElement.height);
   director.update(dt, state.storyPlaying);
   if (state.mode !== 'story') explore.update();
   // Push the restoration-wave state into the shared shader uniforms. uTime is the scene clock, so wind, water

@@ -1,6 +1,7 @@
 // Synthesised effects. Positional (THREE.PositionalAudio on the machine, fed by procedural nodes through
 // setNodeSource): windmill gear ticks, fountain water and droplets, greenhouse door creak. A PannerNode applies
 // distance attenuation (inverse law, refDistance 4, rolloff 1.5) and HRTF panning from the camera's listener.
+// Also positional: the waterfall (rumble + hiss), anchored on the fall, silent while frozen.
 // Not positional (but panned and attenuated by distance in code): Tiko's footsteps and the punch clank.
 // The restoration chime is a global cue, not attenuated.
 import * as THREE from 'three';
@@ -10,19 +11,19 @@ import { makeNoiseBuffer, noiseBurst, tone, random, distanceGain, midiToHz } fro
 const REF_DISTANCE = 4;
 const ROLLOFF = 1.5;
 
-export function createSfx(ctx, { output, reverbSend, listener, machines, camera }) {
+export function createSfx(ctx, { output, reverbSend, listener, machines, camera, waterfall = null }) {
   const noise = makeNoiseBuffer(ctx, 2, false);
   const chimeSend = ctx.createGain();
   chimeSend.gain.value = 0.6;
   chimeSend.connect(reverbSend);
 
   // A PositionalAudio child of a machine group at a local offset, playing a GainNode we feed with synthesis.
-  function positional(root, offset) {
+  function positional(root, offset, ref = REF_DISTANCE, rolloff = ROLLOFF) {
     const audio = new THREE.PositionalAudio(listener);
     audio.name = 'sound';
     audio.position.fromArray(offset);
-    audio.setRefDistance(REF_DISTANCE);
-    audio.setRolloffFactor(ROLLOFF);
+    audio.setRefDistance(ref);
+    audio.setRolloffFactor(rolloff);
     audio.setDistanceModel('inverse');
     // Route through the effects bus instead of straight into the listener, so the effects volume applies.
     audio.gain.disconnect();
@@ -49,6 +50,34 @@ export function createSfx(ctx, { output, reverbSend, listener, machines, camera 
   waterGain.gain.value = 0;
   water.connect(waterFilter).connect(waterGain).connect(fountain.input);
   water.start();
+
+  // Waterfall: a low rumble (pink noise, low-pass 180 Hz) and a hiss (white noise, 2-7 kHz band), on the fall.
+  // A bigger source than a machine, so it carries further: refDistance 6, rolloff 1.2. Level = thaw at the lip.
+  let fallGain = null;
+  let falls = null;
+  if (waterfall) {
+    falls = positional(waterfall.soundAnchor, [0, 0, 0], 6, 1.2);
+    fallGain = ctx.createGain();
+    fallGain.gain.value = 0;
+    fallGain.connect(falls.input);
+    const pink = makeNoiseBuffer(ctx, 3, true);
+    const layer = (buffer, offset, type, freq, q, level) => {
+      const source = ctx.createBufferSource();
+      source.buffer = buffer;
+      source.loop = true;
+      const filter = ctx.createBiquadFilter();
+      filter.type = type;
+      filter.frequency.value = freq;
+      filter.Q.value = q;
+      const gain = ctx.createGain();
+      gain.gain.value = level;
+      source.connect(filter).connect(gain).connect(fallGain);
+      source.start(ctx.currentTime, offset);
+      return filter;
+    };
+    layer(pink, 0.4, 'lowpass', 180, 0.7, 1.4);
+    layer(noise, 0.9, 'bandpass', 4000, 0.45, 0.35);
+  }
 
   const counts = { footsteps: 0, clanks: 0, chimes: 0, droplets: 0, ticks: 0, creaks: 0 };
   const listenerPosition = new THREE.Vector3();
@@ -171,7 +200,8 @@ export function createSfx(ctx, { output, reverbSend, listener, machines, camera 
     chime,
     creak,
     // Continuous sounds. gearSpeed = sail/first-gear speed (rad/s); water = 0..1.
-    update(now, dt, { gearSpeed, water: amount }) {
+    update(now, dt, { gearSpeed, water: amount, waterfall: thaw = 0 }) {
+      if (fallGain) fallGain.gain.setTargetAtTime(0.5 * thaw, now, 0.5);
       // One tick per tooth of the 12-tooth input gear: rate = |omega| * 12 / (2 pi), about 4.2 per second at full speed.
       tickPhase += Math.abs(gearSpeed) * 12 / (Math.PI * 2) * dt;
       if (tickPhase > 4) tickPhase = 0; // after a long frame, do not fire a burst of ticks
@@ -185,6 +215,6 @@ export function createSfx(ctx, { output, reverbSend, listener, machines, camera 
       }
     },
     counts,
-    sources: { windmill: windmill.audio, fountain: fountain.audio, greenhouse: greenhouse.audio },
+    sources: { windmill: windmill.audio, fountain: fountain.audio, greenhouse: greenhouse.audio, ...(falls ? { waterfall: falls.audio } : {}) },
   };
 }

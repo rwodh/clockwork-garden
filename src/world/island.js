@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { COLORS, ISLAND_RADIUS } from '../config.js';
 import { makeGardenMaterial } from '../gfx/gardenMaterial.js';
 import { makeWaterMaterial } from '../gfx/water.js';
+import { distanceToStream } from './streamPath.js';
 
 export function createIsland(scene) {
   // 96 segments for a smooth rim (safe 48-128).
@@ -52,6 +53,8 @@ export function createIsland(scene) {
     dummy.position.set(Math.cos(angle) * radius, -0.1, Math.sin(angle) * radius);
     dummy.rotation.set(i * 0.33, i * 0.7, i * 0.2);
     dummy.scale.set(size * 1.3, size, size);
+    // A rim rock on the stream channel would dam the waterfall: hide it (scale 0); the stream has its own bank rocks.
+    if (distanceToStream(dummy.position.x, dummy.position.z) < 1) dummy.scale.setScalar(0);
     dummy.updateMatrix();
     rocks.setMatrixAt(i, dummy.matrix);
   }

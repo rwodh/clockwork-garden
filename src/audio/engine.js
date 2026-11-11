@@ -25,7 +25,8 @@ const BUS_LEVELS = { music: 0.12, ambience: 0.5, sfx: 0.9 };
 // Tiko footstep spacing, metres of travel per step (safe 0.4-0.8).
 const STEP_LENGTH = 0.55;
 
-export function createAudio({ enabled, camera, state, machines, sparks, getTiko, wind, getSceneTime }) {
+// waterfall (optional): { soundAnchor: Object3D, thaw: 0..1 } from world/waterfall.js, for its positional sound.
+export function createAudio({ enabled, camera, state, machines, sparks, getTiko, wind, getSceneTime, waterfall = null }) {
   let ctx = null;
   let listener = null;
   let master = null;
@@ -85,7 +86,7 @@ export function createAudio({ enabled, camera, state, machines, sparks, getTiko,
     reverbIn.connect(reverb).connect(reverbOut).connect(listener.getInput());
     music = createMusic(ctx, { output: buses.music, reverbSend: reverbIn });
     ambience = createAmbience(ctx, { output: buses.ambience, reverbSend: reverbIn });
-    sfx = createSfx(ctx, { output: buses.sfx, reverbSend: reverbIn, listener, machines, camera });
+    sfx = createSfx(ctx, { output: buses.sfx, reverbSend: reverbIn, listener, machines, camera, waterfall });
     previous = null;
     applyMaster(1.5);
   }
@@ -222,6 +223,7 @@ export function createAudio({ enabled, camera, state, machines, sparks, getTiko,
     sfx.update(now, sceneDt, {
       gearSpeed: machines.windmill.userData.gearSpeeds?.[0] ?? 0,
       water: Math.min(1, Math.max(state.fountain.spray, state.life[1])),
+      waterfall: waterfall?.thaw ?? 0,
     });
     trackLevels();
     previous = current;
