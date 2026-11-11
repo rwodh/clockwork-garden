@@ -86,23 +86,28 @@ Because it is computed per fragment (using an interpolated world position), the 
 Screenshots: `final-01-frozen.png`, `final-05-windmill-wave.png`, `final-07-story-fountain-wave.png`.
 
 ### 5.3 Vertex-shader wind and bloom
-Under `GARDEN_SWAY` a blade's top moves by `sin(t·1.45 + 0.62x + 0.37z) · h² · sway · mask`, where `h` is the height above the blade
-base, so roots stay fixed and grass in a grey zone does not move. Under `GARDEN_BLOOM` flowers are scaled by the mask so they grow as the wave passes.
+A wind field (`src/gfx/windField.js`) is computed once into a 64×64 texture: potential flow around the machines and the Heart Tree,
+slow turbulent wakes behind them, a faster rim. Under `GARDEN_SWAY` a blade samples it and its top moves by
+`dir · speed · gust · (0.55 + 0.45·ripple) · h² · sway · mask`, where `h` is the height above the blade base, so roots stay fixed and grass
+in a grey zone does not move. Tree crowns, flowers and the Heart Tree (bark, leaves and their shadows) read the same field, and about
+300 pollen points are moved through it on the CPU (`src/gfx/pollen.js`). Under `GARDEN_BLOOM` flowers are scaled by the mask so they grow as the wave passes.
 
 ### 5.4 Instancing
-5,000 grass blades (`src/world/vegetation.js`), tree trunks and crowns, ring rocks (`src/world/island.js`) and clouds (`src/gfx/sky.js`)
-are `InstancedMesh`es with per-instance matrices. The shader multiplies by `instanceMatrix` when computing the world position.
+5,000 grass blades (`src/world/vegetation.js`), tree trunks and crowns, ring rocks (`src/world/island.js`), the distant mini-islands and the birds (`src/gfx/sky.js`)
+are `InstancedMesh`es with per-instance matrices; the cloud quads are an instanced `BufferGeometry` with per-instance attributes. The shader multiplies by `instanceMatrix` when computing the world position.
 
 ### 5.5 Hierarchical and procedural modelling
 The windmill is a scene-graph hierarchy (tower, cap, hub, four sail groups); the hub rotates about its own axis and the sails follow.
 Three gears are extruded from generated tooth outlines (`gearShape`) and driven by derived speeds `ωB = −ωA·12/24`, `ωC = −ωB·24/8`.
-The fountain basin is a `LatheGeometry`; paths are `TubeGeometry` along `CatmullRomCurve3`; trees and clouds are merged icospheres.
+The fountain basin is a `LatheGeometry`; paths are `TubeGeometry` along `CatmullRomCurve3`; toon tree crowns are merged icospheres.
 Static parts of each machine are merged by material to cut draw calls (`mergeStaticMeshes`, `src/world/machines.js`).
 
 ### 5.6 Water, waterfall and sky shaders
 `src/gfx/water.js`: vertex ripples, a fragment that blends pale "ice" and blue water by the restoration mask, moving highlights from interfering sines
 and a view-angle brightening. `src/world/waterfall.js`: scrolling value-noise streaks with foam at crest and base, still until restored,
-plus four sprite mist puffs. `src/gfx/sky.js`: an inside-out sphere with a height gradient blended by a restore value; drifting instanced clouds.
+plus four sprite mist puffs. `src/gfx/sky.js`: an inside-out sphere with a height gradient blended by a restore value and the sun disc and glow in the same shader;
+soft clouds drawn as instanced quads with an fbm fragment shader (three layers, sorted far-to-near), three hazy mini-islands and a flock of
+instanced birds whose wings flap in the vertex shader.
 All custom shaders end with `#include <colorspace_fragment>` so their linear-light output is converted to sRGB.
 Screenshot: `final-02-restored-waterfall.png`.
 

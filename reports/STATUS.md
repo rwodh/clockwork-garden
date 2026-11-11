@@ -16,7 +16,7 @@
 | 8 | Smoke harness ignored console.error and WebGL warnings (this hid #1) | FIXED `02d4501` |
 | 9 | Target-laptop fps never measured (only software rendering, 5–9 fps) | OPEN: dry run on the presentation machine |
 | 10 | Firefox and other browsers untested (T1-16) | OPEN |
-| 11 | Draw calls 149 of the 150 budget (restored state) | OPEN: little headroom; merge mist sprites or tree meshes before adding features |
+| 11 | Draw calls 149 of the 150 budget (restored state) | SUPERSEDED on `feat/air-and-sky`: budget raised to 165 by the owner (see `DECISIONS.md`); measured 159 restored, 158 frozen. `main` (v1.2) already measured 153 |
 | 12 | Story chapter 4 "through the glass" shot: camera ends up above the greenhouse roof for part of the move | FIXED `e32abf8` (branch `feat/story-polish`), verified: v1.0 had 28 samples (every 0.1 s) over the roof footprint at y ≥ 2.8 (max 8.35); `e32abf8` 0 (max 2.53); after `0bac688` the camera never crosses the footprint. Smoke now fails on it |
 | 13 | Shadow edges on thin objects (sails, tower) are slightly jagged (2048 PCF map) | OPEN: cosmetic |
 | 14 | Camera FOV is not reset to 42° when Story hands over to Explore (director leaves the last shot's FOV) | OPEN: read from code, not measured |
@@ -24,7 +24,7 @@
 | 16 | Start-screen preview animates colour only; windmill and waterfall stay still behind the title | OPEN: by design |
 | 17 | Island top/underside are plain geometry (SPEC 7.2 asked for noise displacement); no water foam ring (7.3); no per-blade grass colour variation (7.7); no instanced flower field | OPEN: spec deviations, see `DECISIONS.md` |
 | 18 | Tiko walk speed is constant while the Walking clip plays; foot sliding not measured | OPEN: unverified |
-| 19 | Vite warns the JS chunk is over 500 kB (744.5 kB, 193 kB gzip) | OPEN: under the SPEC cap of 1.2 MB |
+| 19 | Vite warns the JS chunk is over 500 kB (744.5 kB, 193 kB gzip; 785.4 kB, 208.0 kB gzip on `feat/air-and-sky`) | OPEN: under the SPEC cap of 1.2 MB |
 | 20 | `scripts/smoke.mjs` assumes the Windows Chrome path unless `CHROME_PATH` is set | OPEN |
 | 21 | Space outside Story starts Story (existing behaviour) | OPEN: quirk |
 | 22 | On slow GPUs Story takes longer in wall-clock time (frame dt capped at 0.05 s) | OPEN: by design |
@@ -39,6 +39,37 @@
 | 31 | Repair walks (chapters II–IV, Interact) still run at 2.2 m/s with the 1.2 m/s Walking clip, so feet slide there | OPEN: out of scope for chapter I; fix would lengthen chapters II–IV (or speed the clip up) |
 | 32 | Smoke Explore-bounds check waited a fixed 500 ms; under load the distance clamp (applied a frame after the target clamp) had not run yet | FIXED (branch `feat/story-ch1`): waits for 4 animation frames as well |
 | 33 | Credits panel showed CREDITS.md as raw Markdown (# headings, table pipes, backticks, bare URLs); Esc did not close it | FIXED (branch `feat/story-ch1`): rendered to HTML from CREDITS.md, Esc and backdrop click close it |
+| 34 | Real-GPU frame rate of the wind, pollen and sky work is not measured. In software rendering the branch is slower than `main` in the Story opening wide shot at 1920×1080 (2.7 vs 3.3 fps) and equal in the close-up (1.8 vs 1.4–1.9 fps); the three cloud layers cost about 89 ms of a 353 ms frame at 1366×768, full quality | OPEN: dry run on the presentation machine; `?quality=low` halves clouds and pollen |
+| 35 | Motion quality (grass lean and ripple, crown and Heart Tree sway, leaf flutter, pollen swirl, cloud drift, wing beat) was checked with still frames, frame differencing and path plots, not watched in real time (the headless renderer runs at 3–6 fps) | OPEN: watch it on a real GPU |
+| 36 | `CG_M3_STORY=1` on its own runs Story at 1920×1080 and no longer finishes inside the harness wait loop on this machine in software rendering (reached 45 s of 97 s); `main` measured the same speed class in the same test | OPEN (harness): run the combined variant (Story at 1366×768) and/or `CG_SMOKE_PATIENCE=4` |
+| 37 | Smoke runs die if the laptop enters Modern Standby mid-run (two Story runs lost this way; system log confirms). The harness had no timeout, so the first hung for 20 min | FIXED for the hang (3 min command timeout, socket-close handling); OPEN for the cause: keep the machine awake during long runs |
+| 38 | One combined smoke run failed with "Interact click did not complete repair 2" (first click). Not reproduced in the three Interact runs after it; `repair(2)` called directly completes. Suspected harness race between computing the click point and clicking | OPEN: unexplained; the failure now prints the page state |
+| 39 | The Heart Tree stands in the windmill wake of the wind field (sample speed 0.53, turbulence 0.28), so its sway is about half the nominal 4 cm trunk / 12 cm branch values quoted for wind speed 1 | OPEN: by design of the field; raise `uWindStrength` or move the sample point if more movement is wanted |
+| 40 | SPEC text is unchanged although this branch departs from it in 6.4 (pause now freezes ambient motion), 7.1 (swaying crowns and Heart Tree cast shadows), 7.3 (cloud type and count), 7.4 (CPU-advected pollen) and 12 (draw calls 165) | OPEN: recorded in `DECISIONS.md`; owner to confirm or amend SPEC |
+
+## Air and sky (branch `feat/air-and-sky`, Claude Code, 2026-11-11, from `d5c121d` / v1.2)
+
+Verified with Chrome headless + SwiftShader (software rendering, WebGL 2) against `vite preview` of each build.
+Screenshots: `reports/screens/air-*.png`. Full quality was captured with the new `?quality=high` lock, because the
+software renderer otherwise drops to low quality within seconds.
+
+| Check | Result |
+|---|---|
+| Build | VERIFIED: `npm run build` exit 0 after each of the four parts. JS 757.5 → 785.4 kB, gzip 198.5 → 208.0 kB (+9.5 kB) |
+| Default smoke after every part | VERIFIED: exit 0, no console, shader or WebGL errors, after wind field (`d913c04`), vegetation (`77d1f1c`), pollen (`7749c23`) and sky (`74f6424`) |
+| Interact + critters + quality + Story smoke (`CG_M3_INTERACT=1 CG_M3_STORY=1 CG_T2_03=1 CG_T2_06=1 CG_SMOKE_PATIENCE=4`) | VERIFIED on `74f6424`: exit 0 in 911 s, no errors, no off-origin requests. Three earlier attempts did not finish: two lost to Modern Standby, one wall-clock timeout (issues 36–38) |
+| Interact | VERIFIED: clicks in order greenhouse, windmill, fountain; each repaired once; one finale; finale wave radius 40; fountain spray → fill → complete → done; click during fill ignored; flower, bird and lantern react; Reset restores the frozen state. Also passed as `CG_M3_INTERACT=1` alone |
+| Story | VERIFIED: 96.69 s; chapters start 0.05 / 18.45 / 36.45 / 59.02 s (unchanged from `feat/story-ch1`: 0.05 / 18.45 / 36.45 / 59.00); hand-over delta 1.8e-15; Tiko in frame 100 % of chapter I (368 frames) and of walking frames (280); 0 camera samples over the greenhouse roof; closing card seen. `air-07-story-ending.png` |
+| Restoration waves | VERIFIED: machine waves reach 9.5 m and the finale 40 m in the smoke runs; `repair(2)` called directly completes (wave 9.5, life 1) |
+| Story pause freezes the air | VERIFIED: while paused, `uTime` delta 0, pollen positions identical, cloud positions identical, story clock delta 0; all advance again after resume |
+| Wind field | VERIFIED (`air-01-wind-debug.png`, `?wind=1`): flow bends round all four obstacles. Sampled speeds: open meadow 0.75, greenhouse side 1.51, greenhouse wake 0.37 (turbulence 0.83), windmill wake 0.39, rim 1.29; island mean 1.00, maximum 1.60 |
+| Vegetation moves only where restored | VERIFIED by frame differencing over 1.5 s in one view: 8.1 % of pixels change when restored, 0.25 % when frozen (the old drifting clouds). Crown shading identical with wind on and off (no self-shadow artefact) |
+| Heart Tree shadow | VERIFIED visually: leaf-shaped shadow present with the custom depth material. Not verified: that the shadow moves in step with the leaves (needs real-time viewing) |
+| Pollen | VERIFIED (`air-05-pollen-paths.png`, 40 simulated seconds, 300 points): paths bend round every obstacle and loop in the wakes; mean down-wind speed 0.51 m/s in wakes against 1.24 m/s in free air; 0.017 % of samples inside the greenhouse rectangle (corners); height stays 0.3–6 m. Shown only in restored areas (checked at `?repaired=100`) |
+| Sky | VERIFIED visually: `air-02-restored-wide.png` (white clouds, grey-blue undersides, 3 mini-islands, birds), `air-03-frozen-wide.png` (grey clouds, no birds), `air-04-cloud-sea.png` (looking down past the rim). Sun disc and glow seen when looking at the sun; birds fade in after the finale (alpha 0 → 1) |
+| Draw calls / triangles (`__cg.info()`, start camera, 1366×768) | Full quality: restored 159 calls, 97,018 triangles; frozen 158 calls, 96,934 triangles; with `?wind=1` 160 calls. Low quality: restored 159 calls, 66,988 triangles. Budget 165 (`DECISIONS.md`). `main` before this branch: 153 calls, 70,312 triangles (low quality) |
+| Low-quality mode | VERIFIED: 2,500 blades, 150 pollen points, 17 of 32 clouds |
+| Not verified | Frame rate on any real GPU (target: 60 fps on an integrated-GPU laptop); motion quality in real time; Firefox; the Cloudflare preview deploy of this branch; `CG_M2_ACTION=0` and `CG_M2_ACTION=sequence` smoke variants (not run on this branch) |
 
 ## Story chapter I (branch `feat/story-ch1`, Claude Code, 2026-11-11, from `d9c9bc8`)
 
